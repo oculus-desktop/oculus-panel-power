@@ -20,6 +20,8 @@ files = files(
     'Services/DBusInterfaces/Properties.vala',
     'Services/DBusInterfaces/UPower.vala',
     'Services/DBusInterfaces/PowerProfile.vala',
+    'Services/DBusInterfaces/GameMode.vala',
+    'Services/GameModeManager.vala',
     'Services/Device.vala',
     'Services/DeviceManager.vala',
     'Widgets/DeviceList.vala',

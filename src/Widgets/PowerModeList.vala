@@ -82,6 +82,22 @@ public class Power.Widgets.PowerModeList : Gtk.Box {
             }
         }
 
+        var game_mode_label = new Gtk.Label (_("Game Mode is holding Performance")) {
+            halign = START,
+            margin_start = 2,
+            margin_top = 3,
+            margin_bottom = 3
+        };
+        game_mode_label.add_css_class (Granite.CssClass.DIM);
+
+        var game_mode_revealer = new Gtk.Revealer () {
+            child = game_mode_label
+        };
+        append (game_mode_revealer);
+
+        var game_mode = Services.GameModeManager.get_default ();
+        game_mode.bind_property ("active", game_mode_revealer, "reveal-child", SYNC_CREATE);
+
         update_on_battery_state ();
         device_manager.notify["on-battery"].connect (update_on_battery_state);
     }

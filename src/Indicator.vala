@@ -48,6 +48,8 @@ public class Power.Indicator : Wingpanel.Indicator {
 
         dm = Power.Services.DeviceManager.get_default ();
         brightness_manager = Services.BrightnessManager.get_default ();
+        // Start watching GameMode as soon as the indicator loads (holds the Performance profile).
+        Services.GameModeManager.get_default ();
 
         settings = new GLib.Settings ("io.elementary.panel.power");
 
