@@ -6,8 +6,8 @@
  */
 
 public class Power.Services.BrightnessManager : Object {
-    private const string GALA_INTERFACE = "io.elementary.gala.BrightnessManager";
-    private const string GALA_PATH = "/io/elementary/gala/BrightnessManager";
+    private const string GALA_INTERFACE = "com.oculusdesktop.gala.BrightnessManager";
+    private const string GALA_PATH = "/com/oculusdesktop/gala/BrightnessManager";
 
     public signal void monitors_changed ();
     public signal void monitor_brightness_changed (int index, double value);

@@ -70,7 +70,7 @@ public class Power.Services.GameModeManager : Object {
                         DBusProxyFlags.NONE
                     );
                 }
-                cookie = hold_proxy.hold_profile ("performance", "Game Mode is active", "io.elementary.wingpanel.power");
+                cookie = hold_proxy.hold_profile ("performance", "Game Mode is active", "com.oculusdesktop.wingpanel.power");
                 has_hold = true;
             } catch (Error e) {
                 // Hardware without a performance profile (VMs, some laptops) is expected: not a warning.

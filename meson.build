@@ -1,11 +1,11 @@
 project(
     'power',
     'vala', 'c',
-    version: '8.0.2',
+    version: '27.0',
     meson_version: '>=0.58.0'
 )
 
-gettext_name = 'io.elementary.panel.' + meson.project_name()
+gettext_name = 'com.oculusdesktop.panel.' + meson.project_name()
 gnome = import('gnome')
 i18n = import('i18n')
 
