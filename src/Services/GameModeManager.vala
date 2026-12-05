@@ -73,8 +73,12 @@ public class Power.Services.GameModeManager : Object {
                 cookie = hold_proxy.hold_profile ("performance", "Game Mode is active", "io.elementary.wingpanel.power");
                 has_hold = true;
             } catch (Error e) {
-                // Keep going: the indicator still shows Game Mode even if the hold failed.
-                warning ("Could not hold performance profile: %s", e.message);
+                // Hardware without a performance profile (VMs, some laptops) is expected: not a warning.
+                if (e is DBusError.INVALID_ARGS) {
+                    debug ("Performance profile unavailable: %s", e.message);
+                } else {
+                    warning ("Could not hold performance profile: %s", e.message);
+                }
             }
         } else if (has_hold) {
             try {
