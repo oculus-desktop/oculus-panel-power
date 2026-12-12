@@ -126,6 +126,9 @@ public class Power.Services.Device : Object {
     private DBusInterfaces.Device? device = null;
 
     public bool coarse_battery_level { get; private set; default = false; }
+
+    /* Battery health mode. The UPower display device doesn't mirror it, so DeviceManager sets it there. */
+    public bool charge_threshold_enabled { get; set; default = false; }
     public bool has_history { get; private set; }
     public bool has_statistics { get; private set; }
     public bool is_present { get; private set; }
@@ -169,6 +172,8 @@ public class Power.Services.Device : Object {
 
             update_description ();
             notify["percentage"].connect (update_description);
+            notify["state"].connect (update_description);
+            notify["charge-threshold-enabled"].connect (update_description);
         }
     }
 
@@ -216,6 +221,10 @@ public class Power.Services.Device : Object {
         state = (Power.Services.Device.State) device.state;
         technology = (Power.Services.Device.Technology) device.technology;
         update_time = device.update_time;
+
+        if (!device_path.has_suffix ("/DisplayDevice")) {
+            charge_threshold_enabled = device.charge_threshold_enabled;
+        }
 
         is_charging = state == Power.Services.Device.State.FULLY_CHARGED || state == Power.Services.Device.State.CHARGING;
         is_a_battery = device_type != Power.Services.Device.Type.UNKNOWN && device_type != Power.Services.Device.Type.LINE_POWER;
@@ -340,15 +349,28 @@ public class Power.Services.Device : Object {
                 description = C_("battery-level", "Full");
             }
         } else {
+            // Plugged in but not charging because battery health mode holds the charge back: say so
+            // instead of "remaining", which reads as if the charger isn't connected
+            if (charge_threshold_enabled && percentage < 100
+                && (state == Power.Services.Device.State.PENDING_CHARGE
+                    || state == Power.Services.Device.State.FULLY_CHARGED)) {
+                description = _("%.0f%%—Charging paused by battery health mode").printf (percentage);
+                return;
+            }
+
+            if (state == Power.Services.Device.State.PENDING_CHARGE) {
+                description = _("%.0f%%—Not charging").printf (percentage);
+                return;
+            }
+
             if (is_charging) {
                 if (percentage == 100) {
                     description = _("Fully charged");
                     return;
                 }
 
-                if (time_to_full > 0) {
-                    description = _("%.0f%% charged").printf (percentage);
-                }
+                // Also when there is no time estimate, for example when charging has stopped just short of 100%
+                description = _("%.0f%% charged").printf (percentage);
             } else {
                 description = _("%.0f%% remaining").printf (percentage);
             }

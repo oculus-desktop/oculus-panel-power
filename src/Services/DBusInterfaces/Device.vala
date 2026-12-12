@@ -42,6 +42,7 @@ namespace Power.Services.DBusInterfaces {
         public abstract StatisticsDataPoint[] get_statistics (string type) throws GLib.Error;
         public abstract void refresh () throws GLib.Error;
 
+        public abstract bool charge_threshold_enabled { public get; }
         public abstract bool has_history { public get; public set; }
         public abstract bool has_statistics { public get; public set; }
         public abstract bool is_present { public get; public set; }

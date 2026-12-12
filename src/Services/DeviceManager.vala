@@ -130,12 +130,32 @@ public class Power.Services.DeviceManager : Object {
         has_battery = batteries.has_next ();
     }
 
+    // The display device stands in for the batteries in the panel, so it follows their battery health mode
+    private void update_charge_limit () {
+        if (display_device == null) {
+            return;
+        }
+
+        bool enabled = false;
+        foreach (var device in devices.values) {
+            if (device.is_a_battery && device.power_supply && device.charge_threshold_enabled) {
+                enabled = true;
+                break;
+            }
+        }
+
+        display_device.charge_threshold_enabled = enabled;
+    }
+
     private void register_device (ObjectPath device_path) {
         var device = new Device (device_path);
 
         devices.@set (device_path, device);
         debug ("Device \"%s\" registered", device_path);
         update_batteries ();
+
+        device.notify["charge-threshold-enabled"].connect (update_charge_limit);
+        update_charge_limit ();
 
         if (device.is_a_battery) {
             battery_registered (device_path, device);
@@ -155,6 +175,7 @@ public class Power.Services.DeviceManager : Object {
 
         debug ("Device \"%s\" deregistered", device_path);
         update_batteries ();
+        update_charge_limit ();
 
         if (device.is_a_battery) {
             battery_deregistered (device_path);
