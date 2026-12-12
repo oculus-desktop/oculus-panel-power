@@ -1,14 +1,14 @@
 # SOME DESCRIPTIVE TITLE.
 # Copyright (C) YEAR THE PACKAGE'S COPYRIGHT HOLDER
-# This file is distributed under the same license as the io.elementary.panel.power package.
+# This file is distributed under the same license as the com.oculusdesktop.panel.power package.
 # FIRST AUTHOR <EMAIL@ADDRESS>, YEAR.
 #
 #, fuzzy
 msgid ""
 msgstr ""
-"Project-Id-Version: io.elementary.panel.power\n"
+"Project-Id-Version: com.oculusdesktop.panel.power\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-11-23 23:10+0000\n"
+"POT-Creation-Date: 2026-12-12 10:28-0500\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -18,25 +18,25 @@ msgstr ""
 "Content-Transfer-Encoding: 8bit\n"
 "Plural-Forms: nplurals=INTEGER; plural=EXPRESSION;\n"
 
-#: src/Indicator.vala:196
+#: src/Indicator.vala:198
 #, c-format
 msgid "%s: %s"
 msgstr ""
 
-#: src/Indicator.vala:197
+#: src/Indicator.vala:199
 msgid "Middle-click to hide percentage"
 msgstr ""
 
-#: src/Indicator.vala:197
+#: src/Indicator.vala:199
 msgid "Middle-click to show percentage"
 msgstr ""
 
-#: src/Indicator.vala:205
+#: src/Indicator.vala:207
 #, c-format
 msgid "Screen brightness: %i"
 msgstr ""
 
-#: src/Indicator.vala:206
+#: src/Indicator.vala:208
 msgid "Scroll to change screen brightness"
 msgstr ""
 
@@ -92,86 +92,97 @@ msgstr ""
 msgid "Plugged In"
 msgstr ""
 
-#: src/Services/Device.vala:325
+#: src/Services/Device.vala:334
 msgid "Unknown. Device may be locked."
 msgstr ""
 
 #. Coarse battery level can sometimes be unknown, percentage is more reliable
-#: src/Services/Device.vala:332
+#: src/Services/Device.vala:341
 msgctxt "battery-level"
 msgid "Critical"
 msgstr ""
 
-#: src/Services/Device.vala:334
+#: src/Services/Device.vala:343
 msgctxt "battery-level"
 msgid "Low"
 msgstr ""
 
-#: src/Services/Device.vala:336
+#: src/Services/Device.vala:345
 msgctxt "battery-level"
 msgid "Good"
 msgstr ""
 
-#: src/Services/Device.vala:338
+#: src/Services/Device.vala:347
 msgctxt "battery-level"
 msgid "High"
 msgstr ""
 
-#: src/Services/Device.vala:340
+#: src/Services/Device.vala:349
 msgctxt "battery-level"
 msgid "Full"
 msgstr ""
 
-#: src/Services/Device.vala:345
+#: src/Services/Device.vala:357
+#, c-format
+msgid "%.0f%%—Charging paused by battery health mode"
+msgstr ""
+
+#: src/Services/Device.vala:362
+#, c-format
+msgid "%.0f%%—Not charging"
+msgstr ""
+
+#: src/Services/Device.vala:368
 msgid "Fully charged"
 msgstr ""
 
-#: src/Services/Device.vala:350
+#. Also when there is no time estimate, for example when charging has stopped just short of 100%
+#: src/Services/Device.vala:373
 #, c-format
 msgid "%.0f%% charged"
 msgstr ""
 
-#: src/Services/Device.vala:353
+#: src/Services/Device.vala:375
 #, c-format
 msgid "%.0f%% remaining"
 msgstr ""
 
-#: src/Services/Device.vala:363
+#: src/Services/Device.vala:385
 #, c-format
 msgid "%lld hour until full"
 msgid_plural "%lld hours until full"
 msgstr[0] ""
 msgstr[1] ""
 
-#: src/Services/Device.vala:371
+#: src/Services/Device.vala:393
 #, c-format
 msgid "%lld minute until full"
 msgid_plural "%lld minutes until full"
 msgstr[0] ""
 msgstr[1] ""
 
-#: src/Services/Device.vala:378
+#: src/Services/Device.vala:400
 #, c-format
 msgid "%lld second until full"
 msgid_plural "%lld seconds until full"
 msgstr[0] ""
 msgstr[1] ""
 
-#: src/Services/Device.vala:389
+#: src/Services/Device.vala:411
 #, c-format
 msgid "%lld hour until empty"
 msgid_plural "%lld hours until empty"
 msgstr[0] ""
 msgstr[1] ""
 
-#: src/Services/Device.vala:397
+#: src/Services/Device.vala:419
 #, c-format
 msgid "%lld minute until empty"
 msgid_plural "%lld minutes until empty"
 msgstr[0] ""
 msgstr[1] ""
 
-#: src/Services/Device.vala:404
+#: src/Services/Device.vala:426
 #, c-format
 msgid "%lld second until empty"
 msgid_plural "%lld seconds until empty"
@@ -211,4 +222,8 @@ msgstr ""
 
 #: src/Widgets/PowerModeList.vala:69
 msgid "Performance"
+msgstr ""
+
+#: src/Widgets/PowerModeList.vala:85
+msgid "Game Mode is holding Performance"
 msgstr ""
