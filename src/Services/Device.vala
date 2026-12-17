@@ -177,6 +177,30 @@ public class Power.Services.Device : Object {
         }
     }
 
+    /* A mouse or keyboard whose battery UPower does not know */
+    public Device.accessory (OculusDevices.Device info) {
+        device_path = "devices:" + info.id;
+        update_accessory (info);
+    }
+
+    public void update_accessory (OculusDevices.Device info) {
+        device_type = info.kind == "keyboard" ? Type.KEYBOARD : Type.MOUSE;
+        model = info.name;
+        vendor = "";
+        native_path = "";
+        serial = "";
+        is_present = true;
+        coarse_battery_level = info.battery_coarse;
+        percentage = int.max (info.battery_percentage, 0);
+        state = info.battery_state == "charging" ? State.CHARGING
+                : info.battery_state == "full" ? State.FULLY_CHARGED
+                : info.battery_percentage < 0 ? State.UNKNOWN : State.DISCHARGING;
+        is_charging = state == State.CHARGING || state == State.FULLY_CHARGED;
+        is_a_battery = true;
+        description = info.battery_description ();
+        properties_updated ();
+    }
+
     private bool connect_to_bus () {
         try {
             device = Bus.get_proxy_sync (BusType.SYSTEM, DEVICE_INTERFACE, device_path, DBusProxyFlags.NONE);

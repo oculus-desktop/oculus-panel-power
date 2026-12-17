@@ -40,6 +40,7 @@ dependencies = [
     dependency('gtk4'),
     dependency('libgtop-2.0'),
     dependency('libudev'),
+    dependency('oculusdevices-1'),
     meson.get_compiler('vala').find_library('posix'),
     wingpanel_dep
 ]

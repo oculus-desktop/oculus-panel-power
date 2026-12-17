@@ -40,9 +40,20 @@ public class Power.Widgets.DeviceList : Granite.Bin {
 
         // load all battery information.
         dm.read_devices ();
+        // The device service's batteries may have arrived before this list did
+        foreach (var entry in dm.devices.entries) {
+            if (entry.key.has_prefix ("devices:")) {
+                add_battery (entry.key, entry.value);
+            }
+        }
 
         listbox.row_activated.connect ((value) => {
             string device_path = path_entries.@get (value);
+            // Power statistics only knows UPower's devices
+            if (device_path.has_prefix ("devices:")) {
+                return;
+            }
+
             try {
                 AppInfo statistics_app = AppInfo.create_from_commandline (
                     "gnome-power-statistics --device " + device_path,

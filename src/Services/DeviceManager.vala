@@ -42,7 +42,42 @@ public class Power.Services.DeviceManager : Object {
                 update_batteries ();
                 connect_signals ();
             }
+
+            OculusDevices.Client.get_default ().changed.connect (update_accessories);
+            update_accessories ();
         });
+    }
+
+    /* Batteries of mice and keyboards that only the device service can read, listed along with UPower's */
+    private void update_accessories () {
+        var found = new Gee.HashMap<string, OculusDevices.Device> ();
+        foreach (unowned var info in OculusDevices.Client.get_default ().battery_devices ()) {
+            found["devices:" + info.id] = info;
+        }
+
+        var gone = new Gee.ArrayList<string> ();
+        foreach (var path in devices.keys) {
+            if (path.has_prefix ("devices:") && !found.has_key (path)) {
+                gone.add (path);
+            }
+        }
+
+        foreach (var path in gone) {
+            devices.unset (path);
+            update_batteries ();
+            battery_deregistered (path);
+        }
+
+        foreach (var entry in found.entries) {
+            if (devices.has_key (entry.key)) {
+                devices[entry.key].update_accessory (entry.value);
+            } else {
+                var device = new Device.accessory (entry.value);
+                devices[entry.key] = device;
+                update_batteries ();
+                battery_registered (entry.key, device);
+            }
+        }
     }
 
     // singleton one class object in memory. use instance to get data.
