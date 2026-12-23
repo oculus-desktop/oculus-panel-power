@@ -38,11 +38,9 @@ public class Power.Widgets.DeviceList : Granite.Bin {
         dm.battery_registered.connect (add_battery);
         dm.battery_deregistered.connect (remove_battery);
 
-        // load all battery information.
-        dm.read_devices ();
-        // The device service's batteries may have arrived before this list did
+        // Batteries known before this list existed. Later ones arrive through the signals above.
         foreach (var entry in dm.devices.entries) {
-            if (entry.key.has_prefix ("devices:")) {
+            if (entry.value.is_a_battery) {
                 add_battery (entry.key, entry.value);
             }
         }
@@ -71,6 +69,8 @@ public class Power.Widgets.DeviceList : Granite.Bin {
     }
 
     private void add_battery (string device_path, Services.Device battery) {
+        remove_battery (device_path);
+
         var device_row = new Power.Widgets.DeviceRow (battery);
 
         entries.@set (device_path, device_row);
@@ -85,8 +85,10 @@ public class Power.Widgets.DeviceList : Granite.Bin {
             return;
         }
 
-        entries.@get (device_path).destroy ();
+        var device_row = entries.@get (device_path);
+        listbox.remove (device_row);
 
+        path_entries.unset (device_row);
         entries.unset (device_path);
     }
 

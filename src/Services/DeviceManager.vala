@@ -121,7 +121,7 @@ public class Power.Services.DeviceManager : Object {
         return true;
     }
 
-    public void read_devices () {
+    private void read_devices () {
         if (upower == null) {
             return;
         }
@@ -183,6 +183,10 @@ public class Power.Services.DeviceManager : Object {
     }
 
     private void register_device (ObjectPath device_path) {
+        if (devices.has_key (device_path)) {
+            return;
+        }
+
         var device = new Device (device_path);
 
         devices.@set (device_path, device);
