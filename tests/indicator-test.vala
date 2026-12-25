@@ -360,10 +360,15 @@ private void the_panel_follows_charging_and_low_charge () {
     fakes.publish_display ();
     wait_for (() => panel_icon () == "battery-60-charging-symbolic", "charging");
     assert_false (percent_revealer ().reveal_child);
-    // The words only catch up with the charger at the next change of charge, so they are read after one
-    fakes.display.percentage = 60;
+    // The words follow the charger at once, without waiting for the charge to change
+    wait_for (() => panel_tooltip ().contains ("59% charged—45 minutes until full"), "the charging words");
+
+    // And the other way round, when it is unplugged
+    fakes.display.state = 2;
+    fakes.display.time_to_empty = 3600;
+    fakes.display.time_to_full = 0;
     fakes.publish_display ();
-    wait_for (() => panel_tooltip ().contains ("60% charged—45 minutes until full"), "the charging words");
+    wait_for (() => panel_tooltip ().contains ("59% remaining—1 hour until empty"), "the unplugged words");
 
     fakes.display.state = 4;
     fakes.display.time_to_full = 0;

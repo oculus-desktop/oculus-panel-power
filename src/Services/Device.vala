@@ -170,9 +170,7 @@ public class Power.Services.Device : Object {
             update_properties ();
             connect_signals ();
 
-            update_description ();
-            notify["percentage"].connect (update_description);
-            notify["state"].connect (update_description);
+            // DeviceManager sets this one on the display device
             notify["charge-threshold-enabled"].connect (update_description);
         }
     }
@@ -253,6 +251,7 @@ public class Power.Services.Device : Object {
         is_charging = state == Power.Services.Device.State.FULLY_CHARGED || state == Power.Services.Device.State.CHARGING;
         is_a_battery = device_type != Power.Services.Device.Type.UNKNOWN && device_type != Power.Services.Device.Type.LINE_POWER;
 
+        update_description ();
         properties_updated ();
     }
 
