@@ -1,0 +1,552 @@
+// Runs the power indicator against fake UPower, Gala, GameMode and power profile services on a private bus
+
+[DBus (name = "org.freedesktop.UPower")]
+public class FakeUPower : Object {
+    public bool on_battery { get; set; default = true; }
+    private ObjectPath[] paths = {};
+
+    public signal void device_added (ObjectPath device_path);
+    public signal void device_removed (ObjectPath device_path);
+
+    [DBus (visible = false)]
+    public void list (string[] devices) {
+        paths = {};
+        foreach (unowned var path in devices) {
+            paths += new ObjectPath (path);
+        }
+    }
+
+    public ObjectPath[] enumerate_devices () throws Error {
+        return paths;
+    }
+
+    public ObjectPath get_display_device () throws Error {
+        return new ObjectPath ("/org/freedesktop/UPower/devices/DisplayDevice");
+    }
+}
+
+[DBus (name = "org.freedesktop.UPower.Device")]
+public class FakeDevice : Object {
+    public bool charge_threshold_enabled { get; set; }
+    public bool has_history { get; set; }
+    public bool has_statistics { get; set; }
+    public bool is_present { get; set; default = true; }
+    public bool is_rechargeable { get; set; default = true; }
+    public bool online { get; set; }
+    public bool power_supply { get; set; default = true; }
+    public double capacity { get; set; default = 90; }
+    public double energy { get; set; }
+    public double energy_empty { get; set; }
+    public double energy_full { get; set; }
+    public double energy_full_design { get; set; }
+    public double energy_rate { get; set; }
+    public double luminosity { get; set; }
+    public double percentage { get; set; }
+    public double temperature { get; set; }
+    public double voltage { get; set; }
+    public int64 time_to_empty { get; set; }
+    public int64 time_to_full { get; set; }
+    public string model { get; set; default = ""; }
+    public string native_path { get; set; default = ""; }
+    public string serial { get; set; default = ""; }
+    public string vendor { get; set; default = ""; }
+    public uint32 battery_level { get; set; default = 1; }
+    public uint32 state { get; set; default = 2; }
+    public uint32 technology { get; set; default = 1; }
+    [DBus (name = "Type")]
+    public uint32 kind { get; set; default = 2; }
+    public uint64 update_time { get; set; }
+}
+
+[DBus (name = "com.oculusdesktop.gala.BrightnessManager")]
+public class FakeBrightness : Object {
+    private double global = 0.5;
+    private double[] monitors = { 0.4, 0.8 };
+
+    public signal void monitors_changed ();
+    public signal void monitor_brightness_changed (int index, double value);
+
+    [DBus (visible = false)]
+    public void set_count (int count) {
+        double[] values = {};
+        for (var i = 0; i < count; i++) {
+            values += 0.5;
+        }
+        monitors = values;
+        monitors_changed ();
+    }
+
+    [DBus (visible = false)]
+    public double value_of (int index) {
+        return monitors[index];
+    }
+
+    public double get_global_brightness () throws Error {
+        return global;
+    }
+
+    public void set_global_brightness (double scale) throws Error {
+        global = scale;
+    }
+
+    public int get_n_monitors () throws Error {
+        return monitors.length;
+    }
+
+    public string get_monitor_name (int index) throws Error {
+        return "Screen %d".printf (index + 1);
+    }
+
+    public double get_monitor_brightness (int index) throws Error {
+        return monitors[index];
+    }
+
+    public void set_monitor_brightness (int index, double brightness) throws Error {
+        monitors[index] = brightness;
+    }
+}
+
+[DBus (name = "com.feralinteractive.GameMode")]
+public class FakeGameMode : Object {
+    public int client_count { get; set; }
+}
+
+[DBus (name = "net.hadess.PowerProfiles")]
+public class FakeProfiles : Object {
+    private string[] made = {};
+
+    public string active_profile { owned get; set; default = "balanced"; }
+
+    public HashTable<string, Variant>[] profiles {
+        owned get {
+            HashTable<string, Variant>[] result = {};
+            foreach (unowned var name in new string[] { "power-saver", "balanced", "performance" }) {
+                var profile = new HashTable<string, Variant> (str_hash, str_equal);
+                profile["Profile"] = name;
+                result += profile;
+            }
+            return result;
+        }
+    }
+
+    [DBus (visible = false)]
+    public string calls () {
+        lock (made) {
+            return string.joinv (";", made);
+        }
+    }
+
+    public uint32 hold_profile (string profile, string reason, string application_id) throws Error {
+        lock (made) {
+            made += "hold " + profile;
+        }
+        return 7;
+    }
+
+    public void release_profile (uint32 cookie) throws Error {
+        lock (made) {
+            made += "release %u".printf (cookie);
+        }
+    }
+}
+
+// Granite asks the portal for the colour scheme
+[DBus (name = "org.freedesktop.portal.Settings")]
+public class FakePortal : Object {
+    public Variant read (string namespace, string key) throws Error {
+        return new Variant.variant (value_of (key));
+    }
+
+    public Variant read_one (string namespace, string key) throws Error {
+        return value_of (key);
+    }
+
+    public HashTable<string, HashTable<string, Variant>> read_all (string[] namespaces) throws Error {
+        return new HashTable<string, HashTable<string, Variant>> (str_hash, str_equal);
+    }
+
+    private static Variant value_of (string key) {
+        return key == "accent-color" ? new Variant ("(ddd)", 0.2, 0.4, 0.6) : new Variant.uint32 (0);
+    }
+}
+
+private const string DEVICES = "/org/freedesktop/UPower/devices/";
+
+private class Fakes {
+    public FakeUPower upower = new FakeUPower ();
+    public FakeDevice display = new FakeDevice ();
+    public FakeDevice battery = new FakeDevice ();
+    public FakeDevice mouse = new FakeDevice ();
+    public FakeBrightness brightness = new FakeBrightness ();
+    public FakeGameMode game_mode = new FakeGameMode ();
+    public FakeProfiles profiles = new FakeProfiles ();
+    public DBusConnection connection;
+
+    private string address;
+    private MainContext context = new MainContext ();
+    private AsyncQueue<bool> ready = new AsyncQueue<bool> ();
+
+    public Fakes (string address) {
+        this.address = address;
+        display.percentage = battery.percentage = 55;
+        display.time_to_empty = battery.time_to_empty = 2 * 3600;
+        mouse.kind = 5;
+        mouse.percentage = 30;
+        mouse.model = "Mouse";
+        mouse.power_supply = false;
+        upower.list ({ DEVICES + "battery" });
+        new Thread<void> ("fakes", serve);
+        ready.pop ();
+    }
+
+    private void serve () {
+        context.push_thread_default ();
+        try {
+            connection = new DBusConnection.for_address_sync (
+                address, DBusConnectionFlags.AUTHENTICATION_CLIENT | DBusConnectionFlags.MESSAGE_BUS_CONNECTION
+            );
+            connection.register_object ("/org/freedesktop/UPower", upower);
+            connection.register_object (DEVICES + "DisplayDevice", display);
+            connection.register_object (DEVICES + "battery", battery);
+            connection.register_object (DEVICES + "mouse", mouse);
+            connection.register_object ("/com/oculusdesktop/gala/BrightnessManager", brightness);
+            connection.register_object ("/com/feralinteractive/GameMode", game_mode);
+            connection.register_object ("/net/hadess/PowerProfiles", profiles);
+            connection.register_object ("/org/freedesktop/portal/desktop", new FakePortal ());
+            foreach (unowned var name in new string[] {
+                "org.freedesktop.UPower", "com.oculusdesktop.gala.BrightnessManager",
+                "com.feralinteractive.GameMode", "net.hadess.PowerProfiles", "org.freedesktop.portal.Desktop"
+            }) {
+                connection.call_sync (
+                    "org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus", "RequestName",
+                    new Variant ("(su)", name, 0), null, DBusCallFlags.NONE, -1
+                );
+            }
+        } catch (Error e) {
+            error (e.message);
+        }
+        ready.push (true);
+        new MainLoop (context).run ();
+    }
+
+    public void changed (string path, string iface, string property, Variant value) {
+        var values = new VariantBuilder (new VariantType ("a{sv}"));
+        values.add ("{sv}", property, value);
+        string[] invalidated = {};
+        try {
+            connection.emit_signal (
+                null, path, "org.freedesktop.DBus.Properties", "PropertiesChanged",
+                new Variant ("(s@a{sv}^as)", iface, values.end (), invalidated)
+            );
+        } catch (Error e) {
+            error (e.message);
+        }
+    }
+
+    // Tells the indicator what the display device now says
+    public void publish_display () {
+        var values = new VariantBuilder (new VariantType ("a{sv}"));
+        values.add ("{sv}", "State", new Variant.uint32 (display.state));
+        values.add ("{sv}", "Percentage", new Variant.double (display.percentage));
+        values.add ("{sv}", "TimeToEmpty", new Variant.int64 (display.time_to_empty));
+        values.add ("{sv}", "TimeToFull", new Variant.int64 (display.time_to_full));
+        string[] invalidated = {};
+        try {
+            connection.emit_signal (
+                null, DEVICES + "DisplayDevice", "org.freedesktop.DBus.Properties", "PropertiesChanged",
+                new Variant ("(s@a{sv}^as)", "org.freedesktop.UPower.Device", values.end (), invalidated)
+            );
+        } catch (Error e) {
+            error (e.message);
+        }
+    }
+}
+
+private Fakes fakes;
+private Power.Indicator indicator;
+private Gtk.Widget display_widget;
+private Gtk.Widget popover;
+private Gtk.Window window;
+
+private delegate bool Condition ();
+
+private void settle (uint ms = 100) {
+    var loop = new MainLoop ();
+    Timeout.add (ms, () => {
+        loop.quit ();
+        return Source.REMOVE;
+    });
+    loop.run ();
+}
+
+private void wait_for (Condition condition, string what) {
+    var deadline = get_monotonic_time () + 8 * TimeSpan.SECOND;
+    while (!condition ()) {
+        if (get_monotonic_time () > deadline) {
+            error ("Timed out waiting for %s", what);
+        }
+        settle (20);
+    }
+}
+
+private void collect (Gtk.Widget widget, Type type, GenericArray<Gtk.Widget> into) {
+    if (widget.get_type ().is_a (type)) {
+        into.add (widget);
+    }
+    for (var child = widget.get_first_child (); child != null; child = child.get_next_sibling ()) {
+        collect (child, type, into);
+    }
+}
+
+private GenericArray<Gtk.Widget> all (Gtk.Widget root, Type type) {
+    var found = new GenericArray<Gtk.Widget> ();
+    collect (root, type, found);
+    return found;
+}
+
+private bool has_label (Gtk.Widget root, string text) {
+    foreach (var widget in all (root, typeof (Gtk.Label))) {
+        if (((Gtk.Label) widget).label == text) {
+            return true;
+        }
+    }
+    return false;
+}
+
+private string panel_icon () {
+    return ((Gtk.Image) all (display_widget, typeof (Gtk.Image))[0]).icon_name;
+}
+
+private string panel_tooltip () {
+    return display_widget.tooltip_markup ?? "";
+}
+
+private Gtk.Revealer percent_revealer () {
+    return (Gtk.Revealer) all (display_widget, typeof (Gtk.Revealer))[0];
+}
+
+private void the_panel_shows_the_battery () {
+    wait_for (() => panel_icon () == "battery-55-symbolic", "the battery icon");
+    assert_true (indicator.visible);
+    assert_true (has_label (display_widget, "55%"));
+    assert_false (percent_revealer ().reveal_child);
+    assert_true (panel_tooltip ().contains ("Battery: 55% remaining—2 hours until empty"));
+    assert_true (panel_tooltip ().contains ("Middle-click to show percentage"));
+
+    var settings = new Settings ("io.elementary.panel.power");
+    settings.set_boolean ("show-percentage", true);
+    wait_for (() => percent_revealer ().reveal_child, "the percentage");
+    wait_for (() => panel_tooltip ().contains ("Middle-click to hide percentage"), "the other hint");
+    settings.set_boolean ("show-percentage", false);
+    wait_for (() => !percent_revealer ().reveal_child, "the percentage to go");
+}
+
+private void the_panel_follows_charging_and_low_charge () {
+    fakes.display.percentage = 12;
+    fakes.publish_display ();
+    wait_for (() => panel_icon () == "battery-20-symbolic", "a low battery");
+    // A low battery shows its percentage even when that is turned off
+    assert_true (percent_revealer ().reveal_child);
+
+    fakes.display.percentage = 3;
+    fakes.display.time_to_empty = 20 * 60;
+    fakes.publish_display ();
+    wait_for (() => panel_icon () == "battery-10-symbolic", "a nearly flat battery");
+
+    fakes.display.state = 1;
+    fakes.display.time_to_empty = 0;
+    fakes.display.time_to_full = 45 * 60;
+    fakes.display.percentage = 59;
+    fakes.publish_display ();
+    wait_for (() => panel_icon () == "battery-60-charging-symbolic", "charging");
+    assert_false (percent_revealer ().reveal_child);
+    // The words only catch up with the charger at the next change of charge, so they are read after one
+    fakes.display.percentage = 60;
+    fakes.publish_display ();
+    wait_for (() => panel_tooltip ().contains ("60% charged—45 minutes until full"), "the charging words");
+
+    fakes.display.state = 4;
+    fakes.display.time_to_full = 0;
+    fakes.display.percentage = 100;
+    fakes.publish_display ();
+    wait_for (() => panel_tooltip ().contains ("Fully charged"), "a full battery");
+
+    fakes.display.state = 5;
+    fakes.display.percentage = 80;
+    fakes.publish_display ();
+    wait_for (() => panel_tooltip ().contains ("80%—Not charging"), "a waiting battery");
+
+    fakes.display.state = 2;
+    fakes.display.percentage = 56;
+    fakes.display.time_to_empty = 30;
+    fakes.publish_display ();
+    fakes.display.percentage = 55;
+    fakes.publish_display ();
+    wait_for (() => panel_tooltip ().contains ("55% remaining—30 seconds until empty"), "discharging");
+}
+
+private string[] row_titles () {
+    string[] titles = {};
+    var list = (Gtk.ListBox) all (all (popover, typeof (Power.Widgets.DeviceList))[0], typeof (Gtk.ListBox))[0];
+    for (var i = 0; list.get_row_at_index (i) != null; i++) {
+        titles += ((Gtk.Label) all (list.get_row_at_index (i), typeof (Gtk.Label))[0]).label;
+    }
+    return titles;
+}
+
+private void the_popover_lists_batteries_as_they_come_and_go () {
+    assert_cmpstr (string.joinv (",", row_titles ()), CompareOperator.EQ, "<b>Battery</b>");
+
+    try {
+        fakes.connection.emit_signal (
+            null, "/org/freedesktop/UPower", "org.freedesktop.UPower", "DeviceAdded",
+            new Variant ("(o)", DEVICES + "mouse")
+        );
+        wait_for (() => row_titles ().length == 2, "the mouse");
+        // The computer's own battery stays first
+        assert_cmpstr (string.joinv (",", row_titles ()), CompareOperator.EQ, "<b>Battery</b>,<b>Mouse</b>");
+        assert_true (has_label (popover, "30% remaining"));
+
+        fakes.connection.emit_signal (
+            null, "/org/freedesktop/UPower", "org.freedesktop.UPower", "DeviceRemoved",
+            new Variant ("(o)", DEVICES + "mouse")
+        );
+        wait_for (() => row_titles ().length == 1, "the mouse to go");
+    } catch (Error e) {
+        error (e.message);
+    }
+}
+
+private Gtk.Scale[] sliders () {
+    Gtk.Scale[] found = {};
+    foreach (var widget in all (popover, typeof (Gtk.Scale))) {
+        found += (Gtk.Scale) widget;
+    }
+    return found;
+}
+
+private void the_popover_sets_each_screen () {
+    assert_cmpint (sliders ().length, CompareOperator.EQ, 2);
+    assert_true (has_label (popover, "Screen 1 (Primary)"));
+    assert_true (has_label (popover, "Screen 2"));
+    assert_true (sliders ()[1].get_value () == 0.8);
+
+    sliders ()[0].set_value (0.2);
+    wait_for (() => fakes.brightness.value_of (0) == 0.2, "the screen to dim");
+
+    // A change made elsewhere, such as by the keys, moves the slider
+    fakes.brightness.monitor_brightness_changed (1, 0.3);
+    wait_for (() => sliders ()[1].get_value () == 0.3, "the slider to follow");
+
+    fakes.brightness.set_count (1);
+    wait_for (() => sliders ().length == 1, "one screen left");
+}
+
+private Gtk.CheckButton mode (string label) {
+    var list = all (popover, typeof (Power.Widgets.PowerModeList))[0];
+    foreach (var widget in all (list, typeof (Gtk.CheckButton))) {
+        if (has_label (widget, label)) {
+            return (Gtk.CheckButton) widget;
+        }
+    }
+    error ("No mode called %s", label);
+}
+
+private void power_modes_are_kept_for_battery_and_mains () {
+    var settings = new Settings ("io.elementary.settings-daemon.power");
+    // On battery
+    wait_for (() => mode ("Balanced").active, "the battery mode");
+    mode ("Power Saver").activate ();
+    wait_for (() => settings.get_string ("profile-on-good-battery") == "power-saver", "the choice to be kept");
+    assert_cmpstr (settings.get_string ("profile-plugged-in"), CompareOperator.EQ, "performance");
+
+    fakes.upower.on_battery = false;
+    fakes.changed (
+        "/org/freedesktop/UPower", "org.freedesktop.UPower", "OnBattery", new Variant.boolean (false)
+    );
+    wait_for (() => mode ("Performance").active, "the mains mode");
+    mode ("Balanced").activate ();
+    wait_for (() => settings.get_string ("profile-plugged-in") == "balanced", "the mains choice");
+    assert_cmpstr (settings.get_string ("profile-on-good-battery"), CompareOperator.EQ, "power-saver");
+}
+
+private void game_mode_holds_performance () {
+    var manager = Power.Services.GameModeManager.get_default ();
+    assert_false (manager.active);
+
+    fakes.game_mode.client_count = 1;
+    fakes.changed (
+        "/com/feralinteractive/GameMode", "com.feralinteractive.GameMode", "ClientCount", new Variant.int32 (1)
+    );
+    wait_for (() => manager.active, "game mode");
+    assert_cmpstr (fakes.profiles.calls (), CompareOperator.EQ, "hold performance");
+    assert_true (has_label (popover, "Game Mode is holding Performance"));
+
+    fakes.game_mode.client_count = 0;
+    fakes.changed (
+        "/com/feralinteractive/GameMode", "com.feralinteractive.GameMode", "ClientCount", new Variant.int32 (0)
+    );
+    wait_for (() => !manager.active, "the game to end");
+    assert_cmpstr (fakes.profiles.calls (), CompareOperator.EQ, "hold performance;release 7");
+}
+
+public static int main (string[] args) {
+    if (Environment.find_program_in_path ("dbus-daemon") == null) {
+        return 77;
+    }
+
+    // Starting the bus unsets DISPLAY, which GTK still needs to reach Xvfb
+    var display = Environment.get_variable ("DISPLAY");
+    var bus = new TestDBus (TestDBusFlags.NONE);
+    bus.up ();
+    if (display != null) {
+        Environment.set_variable ("DISPLAY", display, true);
+    }
+    // The system services are fakes on the same private bus
+    Environment.set_variable ("DBUS_SYSTEM_BUS_ADDRESS", bus.get_bus_address (), true);
+
+    if (!Gtk.init_check ()) {
+        return 77;
+    }
+
+    Test.init (ref args);
+    Log.set_always_fatal (LogLevelFlags.LEVEL_ERROR | LogLevelFlags.LEVEL_CRITICAL);
+
+    // Kept, so that neither takes the test down when the private bus goes at the end
+    DBusConnection session, system;
+    try {
+        session = Bus.get_sync (BusType.SESSION);
+        system = Bus.get_sync (BusType.SYSTEM);
+    } catch (IOError e) {
+        error (e.message);
+    }
+    session.exit_on_close = false;
+    system.exit_on_close = false;
+
+    fakes = new Fakes (bus.get_bus_address ());
+
+    indicator = new Power.Indicator (true);
+    var manager = Power.Services.DeviceManager.get_default ();
+    wait_for (() => manager.has_battery && manager.display_device != null, "the battery");
+
+    display_widget = indicator.get_display_widget ();
+    popover = indicator.get_widget ();
+    var box = new Gtk.Box (Gtk.Orientation.VERTICAL, 0);
+    box.append (display_widget);
+    box.append (popover);
+    window = new Gtk.Window () {
+        child = box
+    };
+    window.present ();
+
+    // One indicator, changed as it goes, so these run in this order
+    Test.add_func ("/power/panel", the_panel_shows_the_battery);
+    Test.add_func ("/power/panel-states", the_panel_follows_charging_and_low_charge);
+    Test.add_func ("/power/devices", the_popover_lists_batteries_as_they_come_and_go);
+    Test.add_func ("/power/screens", the_popover_sets_each_screen);
+    Test.add_func ("/power/modes", power_modes_are_kept_for_battery_and_mains);
+    Test.add_func ("/power/game-mode", game_mode_holds_performance);
+
+    // Leaving at once: GTestDBus stops its daemon when this process is gone
+    Process.exit (Test.run ());
+}

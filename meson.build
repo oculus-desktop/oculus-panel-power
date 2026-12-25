@@ -29,3 +29,14 @@ subdir('po')
 subdir('src')
 
 gnome.post_install(glib_compile_schemas: true)
+
+# The indicator's own sources, built into a program that runs it against fake services
+test_program = executable(
+    'test-indicator',
+    files, indicator_resources, config_in,
+    files('tests' / 'indicator-test.vala'),
+    dependencies: [dependencies, meson.get_compiler('c').find_library('m')],
+    build_by_default: false
+)
+
+subdir('tests')
