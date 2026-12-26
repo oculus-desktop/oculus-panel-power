@@ -67,6 +67,13 @@ public class FakeBrightness : Object {
     public signal void monitor_brightness_changed (int index, double value);
 
     [DBus (visible = false)]
+    public void reset () {
+        global = 0.5;
+        monitors = { 0.4, 0.8 };
+        monitors_changed ();
+    }
+
+    [DBus (visible = false)]
     public void set_count (int count) {
         double[] values = {};
         for (var i = 0; i < count; i++) {
@@ -130,6 +137,13 @@ public class FakeProfiles : Object {
     }
 
     [DBus (visible = false)]
+    public void forget () {
+        lock (made) {
+            made = {};
+        }
+    }
+
+    [DBus (visible = false)]
     public string calls () {
         lock (made) {
             return string.joinv (";", made);
@@ -188,8 +202,7 @@ private class Fakes {
 
     public Fakes (string address) {
         this.address = address;
-        display.percentage = battery.percentage = 55;
-        display.time_to_empty = battery.time_to_empty = 2 * 3600;
+        set_battery ();
         mouse.kind = 5;
         mouse.percentage = 30;
         mouse.model = "Mouse";
@@ -197,6 +210,14 @@ private class Fakes {
         upower.list ({ DEVICES + "battery" });
         new Thread<void> ("fakes", serve);
         ready.pop ();
+    }
+
+    // As the computer's battery starts out: on battery, a little over half full
+    public void set_battery () {
+        display.state = battery.state = 2;
+        display.percentage = battery.percentage = 55;
+        display.time_to_empty = battery.time_to_empty = 2 * 3600;
+        display.time_to_full = battery.time_to_full = 0;
     }
 
     private void serve () {
@@ -263,7 +284,7 @@ private class Fakes {
 }
 
 private Fakes fakes;
-private Power.Indicator indicator;
+private Power.Indicator? indicator;
 private Gtk.Widget display_widget;
 private Gtk.Widget popover;
 private Gtk.Window window;
@@ -323,6 +344,59 @@ private string panel_tooltip () {
 
 private Gtk.Revealer percent_revealer () {
     return (Gtk.Revealer) all (display_widget, typeof (Gtk.Revealer))[0];
+}
+
+/* Each case has an indicator of its own in a window of its own, on services put back as they started. The indicator's
+ * managers are one per program, so they are waited for to hear of it */
+private void indicator_up (void* fixture) {
+    foreach (unowned var id in new string[] { "io.elementary.panel.power", "io.elementary.settings-daemon.power" }) {
+        var settings = new Settings (id);
+        foreach (unowned var key in settings.settings_schema.list_keys ()) {
+            settings.reset (key);
+        }
+    }
+
+    fakes.set_battery ();
+    fakes.publish_display ();
+    fakes.upower.on_battery = true;
+    fakes.changed (
+        "/org/freedesktop/UPower", "org.freedesktop.UPower", "OnBattery", new Variant.boolean (true)
+    );
+    fakes.brightness.reset ();
+    fakes.game_mode.client_count = 0;
+    fakes.changed (
+        "/com/feralinteractive/GameMode", "com.feralinteractive.GameMode", "ClientCount", new Variant.int32 (0)
+    );
+
+    var manager = Power.Services.DeviceManager.get_default ();
+    wait_for (() => manager.has_battery && manager.display_device != null, "the battery");
+    wait_for (
+        () => manager.on_battery && manager.display_device.percentage == 55 && manager.display_device.state == 2,
+        "the battery as it started"
+    );
+    wait_for (() => !Power.Services.GameModeManager.get_default ().active, "no game");
+    fakes.profiles.forget ();
+
+    indicator = new Power.Indicator (true);
+    display_widget = indicator.get_display_widget ();
+    popover = indicator.get_widget ();
+    var box = new Gtk.Box (Gtk.Orientation.VERTICAL, 0);
+    box.append (display_widget);
+    box.append (popover);
+    window = new Gtk.Window () {
+        child = box
+    };
+    window.present ();
+}
+
+private void indicator_down (void* fixture) {
+    // GLib also calls this for a case that a filtered run leaves out, which was never set up
+    if (indicator == null) {
+        return;
+    }
+
+    window.destroy ();
+    indicator = null;
 }
 
 private void the_panel_shows_the_battery () {
@@ -530,27 +604,26 @@ public static int main (string[] args) {
 
     fakes = new Fakes (bus.get_bus_address ());
 
-    indicator = new Power.Indicator (true);
-    var manager = Power.Services.DeviceManager.get_default ();
-    wait_for (() => manager.has_battery && manager.display_device != null, "the battery");
-
-    display_widget = indicator.get_display_widget ();
-    popover = indicator.get_widget ();
-    var box = new Gtk.Box (Gtk.Orientation.VERTICAL, 0);
-    box.append (display_widget);
-    box.append (popover);
-    window = new Gtk.Window () {
-        child = box
-    };
-    window.present ();
-
-    // One indicator, changed as it goes, so these run in this order
-    Test.add_func ("/power/panel", the_panel_shows_the_battery);
-    Test.add_func ("/power/panel-states", the_panel_follows_charging_and_low_charge);
-    Test.add_func ("/power/devices", the_popover_lists_batteries_as_they_come_and_go);
-    Test.add_func ("/power/screens", the_popover_sets_each_screen);
-    Test.add_func ("/power/modes", power_modes_are_kept_for_battery_and_mains);
-    Test.add_func ("/power/game-mode", game_mode_holds_performance);
+    var suite = new TestSuite ("power");
+    suite.add (new TestCase (
+        "panel", indicator_up, (fixture) => the_panel_shows_the_battery (), indicator_down
+    ));
+    suite.add (new TestCase (
+        "panel-states", indicator_up, (fixture) => the_panel_follows_charging_and_low_charge (), indicator_down
+    ));
+    suite.add (new TestCase (
+        "devices", indicator_up, (fixture) => the_popover_lists_batteries_as_they_come_and_go (), indicator_down
+    ));
+    suite.add (new TestCase (
+        "screens", indicator_up, (fixture) => the_popover_sets_each_screen (), indicator_down
+    ));
+    suite.add (new TestCase (
+        "modes", indicator_up, (fixture) => power_modes_are_kept_for_battery_and_mains (), indicator_down
+    ));
+    suite.add (new TestCase (
+        "game-mode", indicator_up, (fixture) => game_mode_holds_performance (), indicator_down
+    ));
+    TestSuite.get_root ().add_suite ((owned) suite);
 
     // Leaving at once: GTestDBus stops its daemon when this process is gone
     Process.exit (Test.run ());
