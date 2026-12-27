@@ -78,7 +78,7 @@ public class Power.Services.BrightnessManager : Object {
         try {
             return gala_brightness_manager.get_monitor_name (index);
         } catch (Error e) {
-            warning ("Couldn't get %n monitor's name: %s", index, e.message);
+            warning ("Couldn't get %d monitor's name: %s", index, e.message);
             return "";
         }
     }
@@ -87,7 +87,7 @@ public class Power.Services.BrightnessManager : Object {
         try {
             return gala_brightness_manager.get_monitor_brightness (index).clamp (0.0001, 1);
         } catch (Error e) {
-            warning ("Couldn't get %n monitor's brightness: %s", index, e.message);
+            warning ("Couldn't get %d monitor's brightness: %s", index, e.message);
             return -1.0f;
         }
     }
@@ -96,7 +96,7 @@ public class Power.Services.BrightnessManager : Object {
         try {
             gala_brightness_manager.set_monitor_brightness (index, value.clamp (0.0001, 1));
         } catch (Error e) {
-            warning ("Coulnd't set %n monitor's brightness: %s", index, e.message);
+            warning ("Coulnd't set %d monitor's brightness: %s", index, e.message);
         }
     }
 

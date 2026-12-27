@@ -63,11 +63,16 @@ public class FakeBrightness : Object {
     private double global = 0.5;
     private double[] monitors = { 0.4, 0.8 };
 
+    // Makes the calls about a single monitor fail
+    [DBus (visible = false)]
+    public bool fail { get; set; }
+
     public signal void monitors_changed ();
     public signal void monitor_brightness_changed (int index, double value);
 
     [DBus (visible = false)]
     public void reset () {
+        fail = false;
         global = 0.5;
         monitors = { 0.4, 0.8 };
         monitors_changed ();
@@ -88,6 +93,12 @@ public class FakeBrightness : Object {
         return monitors[index];
     }
 
+    private void check () throws Error {
+        if (fail) {
+            throw new IOError.FAILED ("No such monitor");
+        }
+    }
+
     public double get_global_brightness () throws Error {
         return global;
     }
@@ -101,14 +112,17 @@ public class FakeBrightness : Object {
     }
 
     public string get_monitor_name (int index) throws Error {
+        check ();
         return "Screen %d".printf (index + 1);
     }
 
     public double get_monitor_brightness (int index) throws Error {
+        check ();
         return monitors[index];
     }
 
     public void set_monitor_brightness (int index, double brightness) throws Error {
+        check ();
         monitors[index] = brightness;
     }
 }
@@ -521,6 +535,23 @@ private void the_popover_sets_each_screen () {
     wait_for (() => sliders ().length == 1, "one screen left");
 }
 
+private void expect_warning (string text) {
+    Test.expect_message ("io.elementary.panel.power", LogLevelFlags.LEVEL_WARNING, text);
+}
+
+private void a_failing_screen_is_only_warned_about () {
+    var manager = Power.Services.BrightnessManager.get_default ();
+    fakes.brightness.fail = true;
+
+    expect_warning ("*Couldn't get 1 monitor's name: *No such monitor");
+    assert_cmpstr (manager.get_monitor_name (1), CompareOperator.EQ, "");
+    expect_warning ("*Couldn't get 1 monitor's brightness: *No such monitor");
+    assert_true (manager.get_monitor_brightness (1) == -1.0);
+    expect_warning ("*Coulnd't set 1 monitor's brightness: *No such monitor");
+    manager.set_monitor_brightness (1, 0.5);
+    Test.assert_expected_messages ();
+}
+
 private Gtk.CheckButton mode (string label) {
     var list = all (popover, typeof (Power.Widgets.PowerModeList))[0];
     foreach (var widget in all (list, typeof (Gtk.CheckButton))) {
@@ -616,6 +647,9 @@ public static int main (string[] args) {
     ));
     suite.add (new TestCase (
         "screens", indicator_up, (fixture) => the_popover_sets_each_screen (), indicator_down
+    ));
+    suite.add (new TestCase (
+        "failing-screen", indicator_up, (fixture) => a_failing_screen_is_only_warned_about (), indicator_down
     ));
     suite.add (new TestCase (
         "modes", indicator_up, (fixture) => power_modes_are_kept_for_battery_and_mains (), indicator_down
