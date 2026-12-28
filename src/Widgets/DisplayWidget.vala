@@ -46,7 +46,9 @@ public class Power.Widgets.DisplayWidget : Gtk.Box {
             pixel_size = 24
         };
 
-        percent_label = new Gtk.Label (null);
+        percent_label = new Gtk.Label (null) {
+            margin_start = 6
+        };
 
         percent_revealer = new Gtk.Revealer () {
             transition_type = Gtk.RevealerTransitionType.SLIDE_RIGHT,

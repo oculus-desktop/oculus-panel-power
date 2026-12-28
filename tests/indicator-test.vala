@@ -429,6 +429,39 @@ private void the_panel_shows_the_battery () {
     wait_for (() => !percent_revealer ().reveal_child, "the percentage to go");
 }
 
+private void the_panel_spaces_the_battery_and_percentage () {
+    wait_for (() => panel_icon () == "battery-55-symbolic", "the battery icon");
+    var icon = all (display_widget, typeof (Gtk.Image))[0];
+    var label = all (display_widget, typeof (Gtk.Label))[0];
+
+    int display_min, display_nat, icon_min, icon_nat;
+    display_widget.measure (Gtk.Orientation.HORIZONTAL, -1, out display_min, out display_nat, null, null);
+    icon.measure (Gtk.Orientation.HORIZONTAL, -1, out icon_min, out icon_nat, null, null);
+    assert_cmpint (display_nat, CompareOperator.EQ, icon_nat);
+
+    var settings = new Settings ("io.elementary.panel.power");
+    settings.set_boolean ("show-percentage", true);
+    wait_for (() => percent_revealer ().child_revealed, "the percentage to reveal");
+
+    Graphene.Rect icon_bounds = {};
+    Graphene.Rect label_bounds = {};
+    wait_for (() =>
+        icon.compute_bounds (display_widget, out icon_bounds)
+            && label.compute_bounds (display_widget, out label_bounds)
+            && icon_bounds.get_width () > 0
+            && label_bounds.get_width () > 0,
+        "icon and percentage bounds"
+    );
+
+    var gap = label_bounds.get_x () - (icon_bounds.get_x () + icon_bounds.get_width ());
+    assert_cmpfloat (gap, CompareOperator.GE, 6.0f);
+
+    settings.set_boolean ("show-percentage", false);
+    wait_for (() => !percent_revealer ().child_revealed, "the percentage to hide");
+    display_widget.measure (Gtk.Orientation.HORIZONTAL, -1, out display_min, out display_nat, null, null);
+    assert_cmpint (display_nat, CompareOperator.EQ, icon_nat);
+}
+
 private void the_panel_follows_charging_and_low_charge () {
     fakes.display.percentage = 12;
     fakes.publish_display ();
@@ -638,6 +671,9 @@ public static int main (string[] args) {
     var suite = new TestSuite ("power");
     suite.add (new TestCase (
         "panel", indicator_up, (fixture) => the_panel_shows_the_battery (), indicator_down
+    ));
+    suite.add (new TestCase (
+        "percentage-spacing", indicator_up, (fixture) => the_panel_spaces_the_battery_and_percentage (), indicator_down
     ));
     suite.add (new TestCase (
         "panel-states", indicator_up, (fixture) => the_panel_follows_charging_and_low_charge (), indicator_down
