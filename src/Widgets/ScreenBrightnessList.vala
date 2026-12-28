@@ -16,15 +16,26 @@ public class Power.Widgets.ScreenBrightnessList : Granite.Bin {
         };
         child = list_box;
 
-        populate_list ();
+        update_list ();
 
-        brightness_manager.monitors_changed.connect (populate_list);
+        brightness_manager.monitors_changed.connect (update_list);
     }
 
-    private void populate_list () {
-        list_box.remove_all ();
-        for (int i = 0; i < brightness_manager.get_n_monitors (); i++) {
-            list_box.append (new ScreenBrightnessRow (i));
+    /* Rows stay for the screens that are still there */
+    private void update_list () {
+        var count = brightness_manager.get_n_monitors ();
+        for (int i = 0; i < count; i++) {
+            var row = list_box.get_row_at_index (i);
+            if (row == null) {
+                list_box.append (new ScreenBrightnessRow (i));
+            } else {
+                ((ScreenBrightnessRow) row.child).update ();
+            }
+        }
+
+        unowned Gtk.ListBoxRow? extra;
+        while ((extra = list_box.get_row_at_index (count)) != null) {
+            list_box.remove (extra);
         }
     }
 }

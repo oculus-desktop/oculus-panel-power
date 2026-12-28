@@ -22,6 +22,7 @@ public class Power.Widgets.DeviceRow : Gtk.ListBoxRow {
 
     private Gtk.Image battery_image;
     private Gtk.Image device_image;
+    private Gtk.Label title_label;
 
     public DeviceRow (Services.Device battery) {
         Object (battery: battery);
@@ -44,7 +45,7 @@ public class Power.Widgets.DeviceRow : Gtk.ListBoxRow {
         };
         overlay.add_overlay (battery_image);
 
-        var title_label = new Gtk.Label (get_title ()) {
+        title_label = new Gtk.Label (get_title ()) {
             use_markup = true,
             halign = Gtk.Align.START,
             valign = Gtk.Align.END
@@ -69,12 +70,15 @@ public class Power.Widgets.DeviceRow : Gtk.ListBoxRow {
         child = grid;
         update_icons ();
 
-        battery.properties_updated.connect (() => {
-            update_icons ();
-            title_label.set_markup (get_title ());
-        });
+        // Methods rather than a lambda, which would keep the row alive for as long as its battery
+        battery.properties_updated.connect (update_icons);
+        battery.properties_updated.connect (update_title);
 
         battery.bind_property ("description", info_label, "label", SYNC_CREATE);
+    }
+
+    private void update_title () {
+        title_label.set_markup (get_title ());
     }
 
     private void update_icons () {

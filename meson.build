@@ -34,7 +34,7 @@ gnome.post_install(glib_compile_schemas: true)
 test_program = executable(
     'test-indicator',
     files, indicator_resources, config_in,
-    files('tests' / 'indicator-test.vala'),
+    files('tests' / 'indicator-test.vala', 'tests' / 'Stall.vala', 'tests' / 'speed-test.vala'),
     dependencies: [dependencies, meson.get_compiler('c').find_library('m')],
     build_by_default: false
 )

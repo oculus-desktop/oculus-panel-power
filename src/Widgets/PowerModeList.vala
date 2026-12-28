@@ -9,9 +9,10 @@ public class Power.Widgets.PowerModeList : Gtk.Box {
     private const string ACTION_PLUGGED_IN = "profile-plugged-in";
     private const string ACTION_ON_BATTERY = "profile-on-good-battery";
 
-    public static bool successfully_initialized { get; private set; default = true; }
+    // Whether there are power modes to choose from, known once the power profiles daemon has answered
+    public bool available { get; private set; default = false; }
 
-    private static Services.DBusInterfaces.PowerProfile? pprofile;
+    private Services.DBusInterfaces.PowerProfile? pprofile;
     private static Services.DeviceManager device_manager;
     private static GLib.Settings? settings;
 
@@ -23,29 +24,17 @@ public class Power.Widgets.PowerModeList : Gtk.Box {
             settings = new GLib.Settings ("io.elementary.settings-daemon.power");
         } else {
             warning ("settings-daemon schema not found, power mode setting not available");
-            successfully_initialized = false;
-        }
-
-        // Connect always to know which profiles are available on the system
-        try {
-            pprofile = Bus.get_proxy_sync (
-                BusType.SYSTEM,
-                Services.DBusInterfaces.POWER_PROFILES_DAEMON_NAME,
-                Services.DBusInterfaces.POWER_PROFILES_DAEMON_PATH,
-                DBusProxyFlags.NONE
-            );
-        } catch (Error e) {
-            critical (e.message);
-            successfully_initialized = false;
         }
     }
 
+    private Gtk.Box radios;
     private PowerModeCheck saver_radio;
     private PowerModeCheck balanced_radio;
     private PowerModeCheck performance_radio;
 
     construct {
-        if (pprofile == null || settings == null) {
+        visible = false;
+        if (settings == null) {
             return;
         }
 
@@ -68,19 +57,8 @@ public class Power.Widgets.PowerModeList : Gtk.Box {
         balanced_radio = new PowerModeCheck ("power-mode-balanced-symbolic", _("Balanced"), "balanced");
         performance_radio = new PowerModeCheck ("power-mode-performance-symbolic", _("Performance"), "performance");
 
-        foreach (unowned var profile in pprofile.profiles) {
-            switch (profile.get ("Profile").get_string ()) {
-                case "power-saver":
-                    append (saver_radio);
-                    break;
-                case "balanced":
-                    append (balanced_radio);
-                    break;
-                case "performance":
-                    append (performance_radio);
-                    break;
-            }
-        }
+        radios = new Gtk.Box (VERTICAL, 0);
+        append (radios);
 
         var game_mode_label = new Gtk.Label (_("Game Mode is holding Performance")) {
             halign = START,
@@ -100,6 +78,54 @@ public class Power.Widgets.PowerModeList : Gtk.Box {
 
         update_on_battery_state ();
         device_manager.notify["on-battery"].connect (update_on_battery_state);
+
+        // Connect always to know which profiles are available on the system
+        read_profiles.begin ();
+    }
+
+    private async void read_profiles () {
+        try {
+            pprofile = yield Bus.get_proxy (
+                BusType.SYSTEM,
+                Services.DBusInterfaces.POWER_PROFILES_DAEMON_NAME,
+                Services.DBusInterfaces.POWER_PROFILES_DAEMON_PATH,
+                DBusProxyFlags.NONE
+            );
+        } catch (Error e) {
+            critical (e.message);
+            return;
+        }
+
+        show_profiles ();
+        if (!available) {
+            // A daemon that starts later
+            pprofile.g_properties_changed.connect (show_profiles);
+        }
+    }
+
+    private void show_profiles () {
+        var profiles = pprofile.get_cached_property ("Profiles");
+        if (available || profiles == null) {
+            return;
+        }
+
+        foreach (var profile in profiles) {
+            var name = profile.lookup_value ("Profile", VariantType.STRING);
+            switch (name == null ? "" : name.get_string ()) {
+                case "power-saver":
+                    radios.append (saver_radio);
+                    break;
+                case "balanced":
+                    radios.append (balanced_radio);
+                    break;
+                case "performance":
+                    radios.append (performance_radio);
+                    break;
+            }
+        }
+
+        available = radios.get_first_child () != null;
+        visible = available;
     }
 
     private void update_on_battery_state () {

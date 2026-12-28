@@ -5,4 +5,11 @@
     <key type="s" name="profile-plugged-in"><default>'performance'</default></key>
     <key type="s" name="profile-on-good-battery"><default>'balanced'</default></key>
   </schema>
+  <!-- Stand-in for gsettings-desktop-schemas, which scrolling reads -->
+  <schema id="org.gnome.desktop.peripherals.mouse" path="/org/gnome/desktop/peripherals/mouse/">
+    <key name="natural-scroll" type="b"><default>false</default></key>
+  </schema>
+  <schema id="org.gnome.desktop.peripherals.touchpad" path="/org/gnome/desktop/peripherals/touchpad/">
+    <key name="natural-scroll" type="b"><default>false</default></key>
+  </schema>
 </schemalist>

@@ -8,9 +8,5 @@ namespace Power.Services.DBusInterfaces {
     public const string POWER_PROFILES_DAEMON_PATH = "/net/hadess/PowerProfiles";
 
     [DBus (name = "net.hadess.PowerProfiles")]
-    interface PowerProfile : Object {
-        public signal void changed ();
-        public abstract HashTable<string, Variant>[] profiles { owned get; }
-        public abstract string active_profile { owned get; set; }
-    }
+    interface PowerProfile : DBusProxy {    }
 }

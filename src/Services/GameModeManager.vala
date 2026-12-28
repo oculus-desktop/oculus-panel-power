@@ -24,6 +24,11 @@ public class Power.Services.GameModeManager : Object {
     private DBusInterfaces.PowerProfileHold? hold_proxy;
     private uint32 cookie = 0;
     private bool has_hold = false;
+    // Whether a game is running, and so whether Performance is to be held
+    private bool wanted = false;
+    private bool applying = false;
+    // The daemon may go again before its proxy is there
+    private uint generation = 0;
 
     private GameModeManager () {}
 
@@ -35,11 +40,21 @@ public class Power.Services.GameModeManager : Object {
     }
 
     private void on_gamemode_appeared (DBusConnection connection, string name, string owner) {
+        connect_to_gamemode.begin (connection, name);
+    }
+
+    private async void connect_to_gamemode (DBusConnection connection, string name) {
+        var current = ++generation;
         try {
-            gamemode = connection.get_proxy_sync (
+            DBusInterfaces.GameModeDaemon proxy = yield connection.get_proxy (
                 name, DBusInterfaces.GAMEMODE_PATH, DBusProxyFlags.NONE
             );
-            ((DBusProxy) gamemode).g_properties_changed.connect (update);
+            if (current != generation) {
+                return;
+            }
+
+            gamemode = proxy;
+            gamemode.g_properties_changed.connect (update);
             update ();
         } catch (Error e) {
             warning ("Could not connect to GameMode: %s", e.message);
@@ -47,48 +62,67 @@ public class Power.Services.GameModeManager : Object {
     }
 
     private void on_gamemode_vanished (DBusConnection connection, string name) {
+        generation++;
         gamemode = null;
         update ();
     }
 
     private void update () {
-        apply_active (gamemode != null && gamemode.client_count > 0);
-    }
-
-    private void apply_active (bool value) {
-        if (value == active) {
+        var count = gamemode == null ? null : gamemode.get_cached_property ("ClientCount");
+        var value = count != null && count.get_int32 () > 0;
+        if (value == wanted) {
             return;
         }
 
-        if (value) {
-            try {
-                if (hold_proxy == null) {
-                    hold_proxy = Bus.get_proxy_sync (
-                        BusType.SYSTEM,
-                        DBusInterfaces.POWER_PROFILES_DAEMON_NAME,
-                        DBusInterfaces.POWER_PROFILES_DAEMON_PATH,
-                        DBusProxyFlags.NONE
-                    );
-                }
-                cookie = hold_proxy.hold_profile ("performance", "Game Mode is active", "com.oculusdesktop.wingpanel.power");
-                has_hold = true;
-            } catch (Error e) {
-                // Hardware without a performance profile (VMs, some laptops) is expected: not a warning.
-                if (e is DBusError.INVALID_ARGS) {
-                    debug ("Performance profile unavailable: %s", e.message);
-                } else {
-                    warning ("Could not hold performance profile: %s", e.message);
-                }
-            }
-        } else if (has_hold) {
-            try {
-                hold_proxy.release_profile (cookie);
-            } catch (Error e) {
-                warning ("Could not release performance profile: %s", e.message);
-            }
-            has_hold = false;
+        wanted = value;
+        if (!applying) {
+            apply.begin ();
         }
+    }
 
+    /* Takes or lets go of the hold until it is as wanted, which may change while a call is on its way */
+    private async void apply () {
+        applying = true;
+        var value = wanted;
+        do {
+            value = wanted;
+            if (value && !has_hold) {
+                yield hold ();
+            } else if (!value && has_hold) {
+                try {
+                    yield hold_proxy.release_profile (cookie);
+                } catch (Error e) {
+                    warning ("Could not release performance profile: %s", e.message);
+                }
+                has_hold = false;
+            }
+        } while (value != wanted);
+
+        applying = false;
         active = value;
+    }
+
+    private async void hold () {
+        try {
+            if (hold_proxy == null) {
+                hold_proxy = yield Bus.get_proxy (
+                    BusType.SYSTEM,
+                    DBusInterfaces.POWER_PROFILES_DAEMON_NAME,
+                    DBusInterfaces.POWER_PROFILES_DAEMON_PATH,
+                    DBusProxyFlags.NONE
+                );
+            }
+            cookie = yield hold_proxy.hold_profile (
+                "performance", "Game Mode is active", "com.oculusdesktop.wingpanel.power"
+            );
+            has_hold = true;
+        } catch (Error e) {
+            // Hardware without a performance profile (VMs, some laptops) is expected: not a warning.
+            if (e is DBusError.INVALID_ARGS) {
+                debug ("Performance profile unavailable: %s", e.message);
+            } else {
+                warning ("Could not hold performance profile: %s", e.message);
+            }
+        }
     }
 }

@@ -165,14 +165,24 @@ public class Power.Services.Device : Object {
 
     public Device (string device_path) {
         this.device_path = device_path;
+    }
 
-        if (connect_to_bus ()) {
-            update_properties ();
-            connect_signals ();
-
-            // DeviceManager sets this one on the display device
-            notify["charge-threshold-enabled"].connect (update_description);
+    /* Reads the device from UPower; nothing about it is known until this returns true */
+    public async bool load () {
+        try {
+            device = yield Bus.get_proxy (BusType.SYSTEM, DEVICE_INTERFACE, device_path, DBusProxyFlags.NONE);
+        } catch (Error e) {
+            critical ("Connecting to UPower device failed: %s", e.message);
+            return false;
         }
+
+        debug ("Connection to UPower device established");
+        update_properties ();
+        device.g_properties_changed.connect (update_properties);
+
+        // DeviceManager sets this one on the display device
+        notify["charge-threshold-enabled"].connect (update_description);
+        return true;
     }
 
     /* A mouse or keyboard whose battery UPower does not know */
@@ -199,53 +209,63 @@ public class Power.Services.Device : Object {
         properties_updated ();
     }
 
-    private bool connect_to_bus () {
-        try {
-            device = Bus.get_proxy_sync (BusType.SYSTEM, DEVICE_INTERFACE, device_path, DBusProxyFlags.NONE);
-
-            debug ("Connection to UPower device established");
-        } catch (Error e) {
-            critical ("Connecting to UPower device failed: %s", e.message);
-        }
-
-        return device != null;
+    private bool flag (string name) {
+        var value = device.get_cached_property (name);
+        return value != null && value.get_boolean ();
     }
 
-    private void connect_signals () {
-        device.g_properties_changed.connect (update_properties);
+    private double number (string name) {
+        var value = device.get_cached_property (name);
+        return value == null ? 0 : value.get_double ();
+    }
+
+    private uint32 code (string name) {
+        var value = device.get_cached_property (name);
+        return value == null ? 0 : value.get_uint32 ();
+    }
+
+    private int64 seconds (string name) {
+        var value = device.get_cached_property (name);
+        return value == null ? 0 : value.get_int64 ();
+    }
+
+    private string text (string name) {
+        var value = device.get_cached_property (name);
+        return value == null ? "" : value.get_string ();
     }
 
     private void update_properties () {
-        coarse_battery_level = device.battery_level != 1;
-        has_history = device.has_history;
-        has_statistics = device.has_statistics;
-        is_present = device.is_present;
-        is_rechargeable = device.is_rechargeable;
-        online = device.online;
-        power_supply = device.power_supply;
-        capacity = device.capacity;
-        energy = device.energy;
-        energy_empty = device.energy_empty;
-        energy_full = device.energy_full;
-        energy_full_design = device.energy_full_design;
-        energy_rate = device.energy_rate;
-        luminosity = device.luminosity;
-        percentage = device.percentage;
-        temperature = device.temperature;
-        voltage = device.voltage;
-        time_to_empty = device.time_to_empty;
-        time_to_full = device.time_to_full;
-        model = device.model;
-        native_path = device.native_path;
-        serial = device.serial;
-        vendor = device.vendor;
+        coarse_battery_level = code ("BatteryLevel") != 1;
+        has_history = flag ("HasHistory");
+        has_statistics = flag ("HasStatistics");
+        is_present = flag ("IsPresent");
+        is_rechargeable = flag ("IsRechargeable");
+        online = flag ("Online");
+        power_supply = flag ("PowerSupply");
+        capacity = number ("Capacity");
+        energy = number ("Energy");
+        energy_empty = number ("EnergyEmpty");
+        energy_full = number ("EnergyFull");
+        energy_full_design = number ("EnergyFullDesign");
+        energy_rate = number ("EnergyRate");
+        luminosity = number ("Luminosity");
+        percentage = number ("Percentage");
+        temperature = number ("Temperature");
+        voltage = number ("Voltage");
+        time_to_empty = seconds ("TimeToEmpty");
+        time_to_full = seconds ("TimeToFull");
+        model = text ("Model");
+        native_path = text ("NativePath");
+        serial = text ("Serial");
+        vendor = text ("Vendor");
         device_type = determine_device_type ();
-        state = (Power.Services.Device.State) device.state;
-        technology = (Power.Services.Device.Technology) device.technology;
-        update_time = device.update_time;
+        state = (Power.Services.Device.State) code ("State");
+        technology = (Power.Services.Device.Technology) code ("Technology");
+        var updated = device.get_cached_property ("UpdateTime");
+        update_time = updated == null ? 0 : updated.get_uint64 ();
 
         if (!device_path.has_suffix ("/DisplayDevice")) {
-            charge_threshold_enabled = device.charge_threshold_enabled;
+            charge_threshold_enabled = flag ("ChargeThresholdEnabled");
         }
 
         is_charging = state == Power.Services.Device.State.FULLY_CHARGED || state == Power.Services.Device.State.CHARGING;
@@ -256,12 +276,13 @@ public class Power.Services.Device : Object {
     }
 
     private Power.Services.Device.Type determine_device_type () {
+        var type = (Power.Services.Device.Type) code ("Type");
         // In case a all-in-one keyboard is clasified as mouse because of a mouse pointer. we should show it as keyboard.
         // referenced upstream issue https://gitlab.freedesktop.org/upower/upower/-/issues/139
-        if (device.Type == Type.MOUSE && device.model.contains ("keyboard")) {
-            return (Power.Services.Device.Type) Type.KEYBOARD;
+        if (type == Type.MOUSE && model.contains ("keyboard")) {
+            return Type.KEYBOARD;
         }
-        return (Power.Services.Device.Type) device.Type;
+        return type;
     }
 
     public string get_symbolic_icon_name_for_battery () {

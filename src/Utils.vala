@@ -3,6 +3,24 @@ public class Power.Utils {
     private const double BRIGHTNESS_STEP = 0.005;
     private static double total_y_delta = 0;
     private static double total_x_delta = 0;
+    private static GLib.Settings? mouse = null;
+    private static GLib.Settings? touchpad = null;
+
+    internal static unowned GLib.Settings mouse_settings () {
+        if (mouse == null) {
+            mouse = new GLib.Settings ("org.gnome.desktop.peripherals.mouse");
+        }
+
+        return mouse;
+    }
+
+    internal static unowned GLib.Settings touchpad_settings () {
+        if (touchpad == null) {
+            touchpad = new GLib.Settings ("org.gnome.desktop.peripherals.touchpad");
+        }
+
+        return touchpad;
+    }
 
     public static bool handle_global_scroll_event (Gdk.ScrollEvent e) {
         var bm = Power.Services.BrightnessManager.get_default ();
@@ -45,13 +63,10 @@ public class Power.Utils {
         var dir = 0.0;
         bool natural_scroll;
         var event_device = e.get_device ();
-        var mouse_settings = new GLib.Settings ("org.gnome.desktop.peripherals.mouse");
-        var touchpad_settings = new GLib.Settings ("org.gnome.desktop.peripherals.touchpad");
-
         if (event_device.source == Gdk.InputSource.MOUSE) {
-            natural_scroll = mouse_settings.get_boolean ("natural-scroll");
+            natural_scroll = mouse_settings ().get_boolean ("natural-scroll");
         } else if (event_device.source == Gdk.InputSource.TOUCHPAD) {
-            natural_scroll = touchpad_settings.get_boolean ("natural-scroll");
+            natural_scroll = touchpad_settings ().get_boolean ("natural-scroll");
         } else {
             natural_scroll = true;
         }

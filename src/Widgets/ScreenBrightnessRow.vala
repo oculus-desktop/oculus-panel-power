@@ -8,6 +8,7 @@
 public class Power.Widgets.ScreenBrightnessRow : Granite.Bin {
     private Services.BrightnessManager brightness_manager;
     private Gtk.Scale brightness_slider;
+    private Gtk.Label monitor_label;
     private ulong slider_signal;
     private ulong bm_signal;
 
@@ -28,15 +29,11 @@ public class Power.Widgets.ScreenBrightnessRow : Granite.Bin {
             pixel_size = 48
         };
 
-        var monitor_label = new Gtk.Label (brightness_manager.get_monitor_name (index)) {
+        monitor_label = new Gtk.Label (null) {
             margin_start = 2,
             margin_top = 2,
             halign = Gtk.Align.START
         };
-
-        if (index == 0) {
-            monitor_label.set_text (_("%s (Primary)".printf (monitor_label.get_text ())));
-        }
 
         brightness_slider = new Gtk.Scale.with_range (HORIZONTAL, 0, 1, 0.1) {
             margin_start = 2,
@@ -69,7 +66,14 @@ public class Power.Widgets.ScreenBrightnessRow : Granite.Bin {
         slider_signal = brightness_slider.value_changed.connect (on_value_changed_internally);
         bm_signal = brightness_manager.monitor_brightness_changed.connect (on_value_changed_externally);
 
-        brightness_slider.set_value (brightness_manager.get_monitor_brightness (index));
+        update ();
+    }
+
+    /* The screen now at this row's place */
+    public void update () {
+        var name = brightness_manager.get_monitor_name (index);
+        monitor_label.label = index == 0 ? _("%s (Primary)").printf (name) : name;
+        on_value_changed_externally (index, brightness_manager.get_monitor_brightness (index));
     }
 
     // We'd need to disable signals temporary here, so there wouldn't be a vicious signal loop

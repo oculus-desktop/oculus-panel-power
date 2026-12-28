@@ -31,6 +31,9 @@ public class Power.Services.DeviceManager : Object {
     public bool on_battery { get; private set; }
     public bool on_low_battery { get; private set; }
 
+    // Devices being read, so that one is not read twice and one that goes in the meantime is not listed
+    private HashTable<string, Device> loading = new HashTable<string, Device> (str_hash, str_equal);
+
     public signal void battery_registered (string device_path, Device battery);
     public signal void battery_deregistered (string device_path);
 
@@ -38,9 +41,9 @@ public class Power.Services.DeviceManager : Object {
         connect_to_bus.begin ((obj, res) => {
             if (connect_to_bus.end (res)) {
                 update_properties ();
-                read_devices ();
                 update_batteries ();
                 connect_signals ();
+                read_devices.begin ();
             }
 
             OculusDevices.Client.get_default ().changed.connect (update_accessories);
@@ -109,33 +112,21 @@ public class Power.Services.DeviceManager : Object {
         }
     }
 
-    private bool determine_attached_device (ObjectPath device_path) {
-        var device = new Device (device_path);
-
-        // this prevents from showing weird devices to show up.
-        // such as a laptops track pad pointer to show up as wacom tablet with no battery.
-        if ((device.technology == Device.Technology.UNKNOWN) &&
-            (device.state == Device.State.UNKNOWN)) {
-            return false;
-        }
-        return true;
-    }
-
-    private void read_devices () {
+    private async void read_devices () {
         if (upower == null) {
             return;
         }
 
         try {
             // Add Display Device for Panel display
-            var display_device_path = upower.get_display_device ();
-            display_device = new Device (display_device_path);
+            var display = new Device (yield upower.get_display_device ());
+            yield display.load ();
+            display_device = display;
+            update_charge_limit ();
+
             // Fetch other devices for Detail in Panel
-            var devices = upower.enumerate_devices ();
-            foreach (ObjectPath device_path in devices) {
-                if (determine_attached_device (device_path) == true) {
-                    register_device (device_path);
-                }
+            foreach (ObjectPath device_path in yield upower.enumerate_devices ()) {
+                yield register_device (device_path, true);
             }
         } catch (Error e) {
             critical ("Reading UPower devices failed: %s", e.message);
@@ -148,12 +139,17 @@ public class Power.Services.DeviceManager : Object {
             update_batteries ();
         });
 
-        upower.DeviceAdded.connect (register_device);
+        upower.DeviceAdded.connect (on_device_added);
         upower.DeviceRemoved.connect (deregister_device);
     }
 
+    private void on_device_added (ObjectPath device_path) {
+        register_device.begin (device_path, false);
+    }
+
     private void update_properties () requires (upower != null) {
-        on_battery = upower.on_battery;
+        var value = upower.get_cached_property ("OnBattery");
+        on_battery = value != null && value.get_boolean ();
     }
 
     private void update_batteries () {
@@ -182,12 +178,25 @@ public class Power.Services.DeviceManager : Object {
         display_device.charge_threshold_enabled = enabled;
     }
 
-    private void register_device (ObjectPath device_path) {
-        if (devices.has_key (device_path)) {
+    private async void register_device (ObjectPath device_path, bool skip_empty) {
+        if (devices.has_key (device_path) || loading.contains (device_path)) {
             return;
         }
 
         var device = new Device (device_path);
+        loading[device_path] = device;
+        yield device.load ();
+        if (loading[device_path] != device) {
+            return;
+        }
+
+        loading.remove (device_path);
+
+        // this prevents from showing weird devices to show up.
+        // such as a laptops track pad pointer to show up as wacom tablet with no battery.
+        if (skip_empty && device.technology == Device.Technology.UNKNOWN && device.state == Device.State.UNKNOWN) {
+            return;
+        }
 
         devices.@set (device_path, device);
         debug ("Device \"%s\" registered", device_path);
@@ -202,6 +211,7 @@ public class Power.Services.DeviceManager : Object {
     }
 
     private void deregister_device (ObjectPath device_path) {
+        loading.remove (device_path);
         if (!devices.has_key (device_path)) {
             return;
         }

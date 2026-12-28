@@ -1,5 +1,24 @@
 // Runs the power indicator against fake UPower, Gala, GameMode and power profile services on a private bus
 
+// How long the fakes take to answer, to show that nothing waits for them
+public class Slow {
+    public static int ms = 0;
+
+    public static void pause () {
+        Thread.usleep (AtomicInt.get (ref ms) * 1000);
+    }
+}
+
+// Older UPower has fewer properties
+[DBus (name = "org.freedesktop.UPower.Device")]
+public class FakeSparseDevice : Object {
+    public double percentage { get; set; default = 40; }
+    public uint32 state { get; set; default = 2; }
+    public uint32 technology { get; set; default = 1; }
+    [DBus (name = "Type")]
+    public uint32 kind { get; set; default = 2; }
+}
+
 [DBus (name = "org.freedesktop.UPower")]
 public class FakeUPower : Object {
     public bool on_battery { get; set; default = true; }
@@ -17,10 +36,12 @@ public class FakeUPower : Object {
     }
 
     public ObjectPath[] enumerate_devices () throws Error {
+        Slow.pause ();
         return paths;
     }
 
     public ObjectPath get_display_device () throws Error {
+        Slow.pause ();
         return new ObjectPath ("/org/freedesktop/UPower/devices/DisplayDevice");
     }
 }
@@ -41,7 +62,16 @@ public class FakeDevice : Object {
     public double energy_full_design { get; set; }
     public double energy_rate { get; set; }
     public double luminosity { get; set; }
-    public double percentage { get; set; }
+    private double _percentage;
+    public double percentage {
+        get {
+            Slow.pause ();
+            return _percentage;
+        }
+        set {
+            _percentage = value;
+        }
+    }
     public double temperature { get; set; }
     public double voltage { get; set; }
     public int64 time_to_empty { get; set; }
@@ -66,13 +96,22 @@ public class FakeBrightness : Object {
     // Makes the calls about a single monitor fail
     [DBus (visible = false)]
     public bool fail { get; set; }
+    // Makes the overall brightness unreadable, with the screens still listed
+    [DBus (visible = false)]
+    public bool fail_global { get; set; }
 
     public signal void monitors_changed ();
     public signal void monitor_brightness_changed (int index, double value);
 
     [DBus (visible = false)]
+    public int reads;
+    [DBus (visible = false)]
+    public int writes;
+
+    [DBus (visible = false)]
     public void reset () {
         fail = false;
+        fail_global = false;
         global = 0.5;
         monitors = { 0.4, 0.8 };
         monitors_changed ();
@@ -89,6 +128,11 @@ public class FakeBrightness : Object {
     }
 
     [DBus (visible = false)]
+    public double get_global () {
+        return global;
+    }
+
+    [DBus (visible = false)]
     public double value_of (int index) {
         return monitors[index];
     }
@@ -100,36 +144,105 @@ public class FakeBrightness : Object {
     }
 
     public double get_global_brightness () throws Error {
+        Slow.pause ();
+        AtomicInt.inc (ref reads);
+        if (fail_global) {
+            throw new IOError.FAILED ("No overall brightness");
+        }
         return global;
     }
 
     public void set_global_brightness (double scale) throws Error {
+        Slow.pause ();
+        AtomicInt.inc (ref writes);
         global = scale;
     }
 
     public int get_n_monitors () throws Error {
+        Slow.pause ();
+        AtomicInt.inc (ref reads);
         return monitors.length;
     }
 
     public string get_monitor_name (int index) throws Error {
+        Slow.pause ();
+        AtomicInt.inc (ref reads);
         check ();
         return "Screen %d".printf (index + 1);
     }
 
     public double get_monitor_brightness (int index) throws Error {
+        Slow.pause ();
+        AtomicInt.inc (ref reads);
         check ();
         return monitors[index];
     }
 
     public void set_monitor_brightness (int index, double brightness) throws Error {
+        Slow.pause ();
+        AtomicInt.inc (ref writes);
         check ();
         monitors[index] = brightness;
     }
 }
 
+// Grabs the brightness keys, and shows what the indicator asks it to
+[DBus (name = "org.gnome.Shell")]
+public class FakeShell : Object {
+    public signal void accelerator_activated (uint action, HashTable<string, Variant> parameters);
+
+    private HashTable<string, uint> grabs = new HashTable<string, uint> (str_hash, str_equal);
+    private uint last = 0;
+    private double[] shown = {};
+
+    public uint grab_accelerator (string accelerator, uint mode, uint flags) throws Error {
+        lock (grabs) {
+            grabs[accelerator] = ++last;
+            return last;
+        }
+    }
+
+    public bool ungrab_accelerators (uint[] actions) throws Error {
+        return true;
+    }
+
+    [DBus (name = "ShowOSD")]
+    public void show_osd (HashTable<string, Variant> parameters) throws Error {
+        lock (grabs) {
+            shown += parameters["level"].get_double ();
+        }
+    }
+
+    // As the key pressed: the latest to grab it hears of it
+    [DBus (visible = false)]
+    public void press (string accelerator) {
+        uint action;
+        lock (grabs) {
+            action = grabs[accelerator];
+        }
+        accelerator_activated (action, new HashTable<string, Variant> (str_hash, str_equal));
+    }
+
+    [DBus (visible = false)]
+    public double[] levels () {
+        lock (grabs) {
+            return shown;
+        }
+    }
+}
+
 [DBus (name = "com.feralinteractive.GameMode")]
 public class FakeGameMode : Object {
-    public int client_count { get; set; }
+    private int _count;
+    public int client_count {
+        get {
+            Slow.pause ();
+            return _count;
+        }
+        set {
+            _count = value;
+        }
+    }
 }
 
 [DBus (name = "net.hadess.PowerProfiles")]
@@ -140,6 +253,7 @@ public class FakeProfiles : Object {
 
     public HashTable<string, Variant>[] profiles {
         owned get {
+            Slow.pause ();
             HashTable<string, Variant>[] result = {};
             foreach (unowned var name in new string[] { "power-saver", "balanced", "performance" }) {
                 var profile = new HashTable<string, Variant> (str_hash, str_equal);
@@ -165,6 +279,7 @@ public class FakeProfiles : Object {
     }
 
     public uint32 hold_profile (string profile, string reason, string application_id) throws Error {
+        Slow.pause ();
         lock (made) {
             made += "hold " + profile;
         }
@@ -172,6 +287,7 @@ public class FakeProfiles : Object {
     }
 
     public void release_profile (uint32 cookie) throws Error {
+        Slow.pause ();
         lock (made) {
             made += "release %u".printf (cookie);
         }
@@ -198,15 +314,17 @@ public class FakePortal : Object {
     }
 }
 
-private const string DEVICES = "/org/freedesktop/UPower/devices/";
+public const string DEVICES = "/org/freedesktop/UPower/devices/";
 
-private class Fakes {
+public class Fakes {
     public FakeUPower upower = new FakeUPower ();
     public FakeDevice display = new FakeDevice ();
     public FakeDevice battery = new FakeDevice ();
     public FakeDevice mouse = new FakeDevice ();
+    public FakeSparseDevice sparse = new FakeSparseDevice ();
     public FakeBrightness brightness = new FakeBrightness ();
     public FakeGameMode game_mode = new FakeGameMode ();
+    public FakeShell shell = new FakeShell ();
     public FakeProfiles profiles = new FakeProfiles ();
     public DBusConnection connection;
 
@@ -244,13 +362,16 @@ private class Fakes {
             connection.register_object (DEVICES + "DisplayDevice", display);
             connection.register_object (DEVICES + "battery", battery);
             connection.register_object (DEVICES + "mouse", mouse);
+            connection.register_object (DEVICES + "sparse", sparse);
             connection.register_object ("/com/oculusdesktop/gala/BrightnessManager", brightness);
             connection.register_object ("/com/feralinteractive/GameMode", game_mode);
+            connection.register_object ("/org/gnome/Shell", shell);
             connection.register_object ("/net/hadess/PowerProfiles", profiles);
             connection.register_object ("/org/freedesktop/portal/desktop", new FakePortal ());
             foreach (unowned var name in new string[] {
                 "org.freedesktop.UPower", "com.oculusdesktop.gala.BrightnessManager",
-                "com.feralinteractive.GameMode", "net.hadess.PowerProfiles", "org.freedesktop.portal.Desktop"
+                "com.feralinteractive.GameMode", "net.hadess.PowerProfiles", "org.freedesktop.portal.Desktop",
+                "org.gnome.Shell"
             }) {
                 connection.call_sync (
                     "org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus", "RequestName",
@@ -297,15 +418,15 @@ private class Fakes {
     }
 }
 
-private Fakes fakes;
+public Fakes fakes;
 private Power.Indicator? indicator;
 private Gtk.Widget display_widget;
 private Gtk.Widget popover;
 private Gtk.Window window;
 
-private delegate bool Condition ();
+public delegate bool Condition ();
 
-private void settle (uint ms = 100) {
+public void settle (uint ms = 100) {
     var loop = new MainLoop ();
     Timeout.add (ms, () => {
         loop.quit ();
@@ -314,7 +435,7 @@ private void settle (uint ms = 100) {
     loop.run ();
 }
 
-private void wait_for (Condition condition, string what) {
+public void wait_for (Condition condition, string what) {
     var deadline = get_monotonic_time () + 8 * TimeSpan.SECOND;
     while (!condition ()) {
         if (get_monotonic_time () > deadline) {
@@ -324,7 +445,7 @@ private void wait_for (Condition condition, string what) {
     }
 }
 
-private void collect (Gtk.Widget widget, Type type, GenericArray<Gtk.Widget> into) {
+public void collect (Gtk.Widget widget, Type type, GenericArray<Gtk.Widget> into) {
     if (widget.get_type ().is_a (type)) {
         into.add (widget);
     }
@@ -333,7 +454,7 @@ private void collect (Gtk.Widget widget, Type type, GenericArray<Gtk.Widget> int
     }
 }
 
-private GenericArray<Gtk.Widget> all (Gtk.Widget root, Type type) {
+public GenericArray<Gtk.Widget> all (Gtk.Widget root, Type type) {
     var found = new GenericArray<Gtk.Widget> ();
     collect (root, type, found);
     return found;
@@ -380,6 +501,13 @@ private void indicator_up (void* fixture) {
     fakes.game_mode.client_count = 0;
     fakes.changed (
         "/com/feralinteractive/GameMode", "com.feralinteractive.GameMode", "ClientCount", new Variant.int32 (0)
+    );
+
+    var screens = Power.Services.BrightnessManager.get_default ();
+    wait_for (
+        () => screens.has_monitors && screens.get_n_monitors () == 2 && screens.get_monitor_brightness (0) == 0.4
+            && screens.get_monitor_brightness (1) == 0.8 && screens.get_global_brightness () == 0.5,
+        "the screens as they started"
     );
 
     var manager = Power.Services.DeviceManager.get_default ();
@@ -576,13 +704,97 @@ private void a_failing_screen_is_only_warned_about () {
     var manager = Power.Services.BrightnessManager.get_default ();
     fakes.brightness.fail = true;
 
+    expect_warning ("*Couldn't get 0 monitor's name: *No such monitor");
+    expect_warning ("*Couldn't get 0 monitor's brightness: *No such monitor");
     expect_warning ("*Couldn't get 1 monitor's name: *No such monitor");
-    assert_cmpstr (manager.get_monitor_name (1), CompareOperator.EQ, "");
     expect_warning ("*Couldn't get 1 monitor's brightness: *No such monitor");
+    fakes.brightness.monitors_changed ();
+    wait_for (() => manager.get_monitor_name (1) == "", "the names to fail");
     assert_true (manager.get_monitor_brightness (1) == -1.0);
-    expect_warning ("*Coulnd't set 1 monitor's brightness: *No such monitor");
-    manager.set_monitor_brightness (1, 0.5);
     Test.assert_expected_messages ();
+
+    expect_warning ("*Coulnd't set 1 monitor's brightness: *No such monitor");
+    expect_warning ("*Couldn't get 0 monitor's name: *");
+    expect_warning ("*Couldn't get 0 monitor's brightness: *");
+    expect_warning ("*Couldn't get 1 monitor's name: *");
+    expect_warning ("*Couldn't get 1 monitor's brightness: *");
+    var reads = AtomicInt.get (ref fakes.brightness.reads);
+    manager.set_monitor_brightness (1, 0.5);
+    // What the screens say is read again once the write is over
+    wait_for (() => AtomicInt.get (ref fakes.brightness.reads) >= reads + 6, "the screens to be read again");
+    settle ();
+    Test.assert_expected_messages ();
+}
+
+private void press (string key) {
+    var accelerators = new Settings ("io.elementary.panel.power").get_strv (key);
+    assert_cmpuint (accelerators.length, CompareOperator.GT, 0);
+    fakes.shell.press (accelerators[0]);
+}
+
+private void the_keys_show_the_new_brightness () {
+    var shown = fakes.shell.levels ().length;
+    press ("brightness-up");
+    wait_for (() => fakes.shell.levels ().length == shown + 1, "the level");
+    assert_true ((fakes.shell.levels ()[shown] - 0.6).abs () < 0.0001);
+    press ("brightness-down");
+    wait_for (() => fakes.shell.levels ().length == shown + 2, "the level again");
+    assert_true ((fakes.shell.levels ()[shown + 1] - 0.5).abs () < 0.0001);
+    // Both writes and the reading that follows them
+    settle (300);
+}
+
+// Without screens, or before Gala has said what they are, there is no level to show
+private void the_keys_show_nothing_without_screens () {
+    var manager = Power.Services.BrightnessManager.get_default ();
+    fakes.brightness.set_count (0);
+    wait_for (() => !manager.has_monitors, "no screens");
+
+    var shown = fakes.shell.levels ().length;
+    var writes = AtomicInt.get (ref fakes.brightness.writes);
+    press ("brightness-up");
+    press ("brightness-down");
+    settle (300);
+    assert_cmpint (fakes.shell.levels ().length, CompareOperator.EQ, shown);
+    assert_cmpint (AtomicInt.get (ref fakes.brightness.writes), CompareOperator.EQ, writes);
+}
+
+private void an_unreadable_brightness_is_not_shown () {
+    var manager = Power.Services.BrightnessManager.get_default ();
+    fakes.brightness.fail_global = true;
+    expect_warning ("*Couldn't get global brightness: *");
+    fakes.brightness.monitors_changed ();
+    wait_for (() => manager.get_global_brightness () == -1.0, "the brightness to be lost");
+    Test.assert_expected_messages ();
+
+    var shown = fakes.shell.levels ().length;
+    press ("brightness-up");
+    settle (300);
+    assert_cmpint (fakes.shell.levels ().length, CompareOperator.EQ, shown);
+}
+
+private void set_display_kind (uint32 kind) {
+    fakes.display.kind = kind;
+    fakes.changed (
+        DEVICES + "DisplayDevice", "org.freedesktop.UPower.Device", "Type", new Variant.uint32 (kind)
+    );
+}
+
+// A computer without a battery describes the screens in the tooltip
+private void an_unreadable_brightness_is_not_in_the_tooltip () {
+    var manager = Power.Services.BrightnessManager.get_default ();
+    fakes.brightness.fail_global = true;
+    expect_warning ("*Couldn't get global brightness: *");
+    fakes.brightness.monitors_changed ();
+    wait_for (() => manager.get_global_brightness () == -1.0, "the brightness to be lost");
+    Test.assert_expected_messages ();
+
+    set_display_kind (0);
+    wait_for (() => !panel_tooltip ().contains ("Battery"), "no battery in the tooltip");
+    var tooltip = panel_tooltip ();
+    set_display_kind (2);
+    settle ();
+    assert_false (tooltip.contains ("-100"));
 }
 
 private Gtk.CheckButton mode (string label) {
@@ -597,6 +809,7 @@ private Gtk.CheckButton mode (string label) {
 
 private void power_modes_are_kept_for_battery_and_mains () {
     var settings = new Settings ("io.elementary.settings-daemon.power");
+    wait_for (() => all (popover, typeof (Gtk.CheckButton)).length == 3, "the modes");
     // On battery
     wait_for (() => mode ("Balanced").active, "the battery mode");
     mode ("Power Saver").activate ();
@@ -668,7 +881,12 @@ public static int main (string[] args) {
 
     fakes = new Fakes (bus.get_bus_address ());
 
+    // As in the panel, which has Granite up before any indicator. Left to the first widget that needs it, it would ask
+    // the fake portal while GLib holds the lock the fakes' thread needs to answer
+    Granite.init ();
+
     var suite = new TestSuite ("power");
+    add_early_tests (suite);
     suite.add (new TestCase (
         "panel", indicator_up, (fixture) => the_panel_shows_the_battery (), indicator_down
     ));
@@ -688,11 +906,25 @@ public static int main (string[] args) {
         "failing-screen", indicator_up, (fixture) => a_failing_screen_is_only_warned_about (), indicator_down
     ));
     suite.add (new TestCase (
+        "keys", indicator_up, (fixture) => the_keys_show_the_new_brightness (), indicator_down
+    ));
+    suite.add (new TestCase (
+        "keys-no-screens", indicator_up, (fixture) => the_keys_show_nothing_without_screens (), indicator_down
+    ));
+    suite.add (new TestCase (
+        "keys-unreadable", indicator_up, (fixture) => an_unreadable_brightness_is_not_shown (), indicator_down
+    ));
+    suite.add (new TestCase (
+        "tooltip-unreadable", indicator_up, (fixture) => an_unreadable_brightness_is_not_in_the_tooltip (),
+        indicator_down
+    ));
+    suite.add (new TestCase (
         "modes", indicator_up, (fixture) => power_modes_are_kept_for_battery_and_mains (), indicator_down
     ));
     suite.add (new TestCase (
         "game-mode", indicator_up, (fixture) => game_mode_holds_performance (), indicator_down
     ));
+    add_speed_tests (suite);
     TestSuite.get_root ().add_suite ((owned) suite);
 
     // Leaving at once: GTestDBus stops its daemon when this process is gone

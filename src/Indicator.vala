@@ -65,12 +65,20 @@ public class Power.Indicator : Wingpanel.Indicator {
     }
 
     private void global_brightness_up () {
-        brightness_manager.set_global_brightness (brightness_manager.get_global_brightness () + 0.1);
-        maybe_show_brightness_osd (brightness_manager.get_global_brightness ());
+        step_global_brightness (0.1);
     }
 
     private void global_brightness_down () {
-        brightness_manager.set_global_brightness (brightness_manager.get_global_brightness () - 0.1);
+        step_global_brightness (-0.1);
+    }
+
+    private void step_global_brightness (double step) {
+        // No screens to set, or Gala has not said how bright they are
+        if (brightness_manager.get_global_brightness () < 0) {
+            return;
+        }
+
+        brightness_manager.set_global_brightness (brightness_manager.get_global_brightness () + step);
         maybe_show_brightness_osd (brightness_manager.get_global_brightness ());
     }
 
@@ -203,7 +211,7 @@ public class Power.Indicator : Wingpanel.Indicator {
             }
         }
 
-        if (primary_text == null && brightness_manager.has_monitors) {
+        if (primary_text == null && brightness_manager.get_global_brightness () >= 0) {
             primary_text = _("Screen brightness: %i").printf ((int) (brightness_manager.get_global_brightness () * 100));
             secondary_text = _("Scroll to change screen brightness");
         }
@@ -221,13 +229,12 @@ public class Power.Indicator : Wingpanel.Indicator {
     }
 
     private void setup_scroll_controller () {
-        if (brightness_manager.present) {
-            var scroll_controller = new Gtk.EventControllerScroll (BOTH_AXES);
-            scroll_controller.scroll.connect (on_scroll);
-            display_widget.add_controller (scroll_controller);
+        // Gala may not have answered yet: scrolling does nothing until there are screens
+        var scroll_controller = new Gtk.EventControllerScroll (BOTH_AXES);
+        scroll_controller.scroll.connect (on_scroll);
+        display_widget.add_controller (scroll_controller);
 
-            brightness_manager.monitor_brightness_changed.connect (update_tooltip);
-        }
+        brightness_manager.monitor_brightness_changed.connect (update_tooltip);
     }
 
     private bool on_scroll (Gtk.EventControllerScroll controller, double dx, double dy) {

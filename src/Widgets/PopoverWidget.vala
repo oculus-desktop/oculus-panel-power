@@ -26,6 +26,7 @@ public class Power.Widgets.PopoverWidget : Gtk.Box {
     private Gtk.Revealer device_separator_revealer;
 
     private PowerModeList power_mode_list;
+    private Gtk.Revealer show_percent_revealer;
 
     public PopoverWidget (bool is_in_session) {
         Object (is_in_session: is_in_session);
@@ -60,7 +61,6 @@ public class Power.Widgets.PopoverWidget : Gtk.Box {
         };
 
         var last_separator_revealer = new Gtk.Revealer () {
-            reveal_child = brightness_manager.present,
             child = last_separator,
         };
 
@@ -97,15 +97,11 @@ public class Power.Widgets.PopoverWidget : Gtk.Box {
         append (device_list_revealer);
         append (device_separator_revealer);
 
-        if (brightness_manager.present) {
-            var screen_brightness = new ScreenBrightnessList ();
-            append (screen_brightness);
-        }
-
-        if (PowerModeList.successfully_initialized) {
-            append (power_mode_separator);
-            append (power_mode_list);
-        }
+        append (new ScreenBrightnessList ());
+        append (power_mode_separator);
+        append (power_mode_list);
+        brightness_manager.bind_property ("present", last_separator_revealer, "reveal-child", SYNC_CREATE);
+        power_mode_list.bind_property ("available", power_mode_separator, "visible", SYNC_CREATE);
 
         if (is_in_session) {
             append (last_separator_revealer);
@@ -126,9 +122,10 @@ public class Power.Widgets.PopoverWidget : Gtk.Box {
             GLib.BindingFlags.DEFAULT | GLib.BindingFlags.SYNC_CREATE
         );
 
-        if (dm.has_battery && dm.display_device.is_a_battery) {
-            show_percent_revealer.reveal_child = true;
-        }
+        this.show_percent_revealer = show_percent_revealer;
+        update_show_percent_revealer ();
+        dm.notify["has-battery"].connect (update_show_percent_revealer);
+        dm.notify["display-device"].connect (update_show_percent_revealer);
 
         show_settings_button.clicked.connect (() => {
             try {
@@ -137,6 +134,12 @@ public class Power.Widgets.PopoverWidget : Gtk.Box {
                 warning ("Failed to open power settings: %s", e.message);
             }
         });
+    }
+
+    private void update_show_percent_revealer () {
+        if (dm.has_battery && dm.display_device != null && dm.display_device.is_a_battery) {
+            show_percent_revealer.reveal_child = true;
+        }
     }
 
     private void update_device_separator_revealer () {
