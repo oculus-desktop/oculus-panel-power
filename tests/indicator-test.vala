@@ -224,6 +224,13 @@ public class FakeShell : Object {
     }
 
     [DBus (visible = false)]
+    public uint grabbed () {
+        lock (grabs) {
+            return last;
+        }
+    }
+
+    [DBus (visible = false)]
     public double[] levels () {
         lock (grabs) {
             return shown;
@@ -519,6 +526,7 @@ private void indicator_up (void* fixture) {
     wait_for (() => !Power.Services.GameModeManager.get_default ().active, "no game");
     fakes.profiles.forget ();
 
+    var grabbed = fakes.shell.grabbed ();
     indicator = new Power.Indicator (true);
     display_widget = indicator.get_display_widget ();
     popover = indicator.get_widget ();
@@ -529,6 +537,8 @@ private void indicator_up (void* fixture) {
         child = box
     };
     window.present ();
+    // Wingpanel grabs in the background: a key pressed before both are held goes to an earlier case's indicator
+    wait_for (() => fakes.shell.grabbed () >= grabbed + 2, "the keys to be grabbed");
 }
 
 private void indicator_down (void* fixture) {
