@@ -1,4 +1,4 @@
-wingpanel_dep = dependency('wingpanel-9')
+wingpanel_dep = dependency('orbylispanel')
 wingpanel_indicatorsdir = wingpanel_dep.get_variable('indicatorsdir', pkgconfig_define: ['libdir', libdir])
 
 conf_data = configuration_data()
@@ -36,7 +36,7 @@ files = files(
 dependencies = [
     dependency('glib-2.0'),
     dependency('gobject-2.0'),
-    dependency('granite-7'),
+    dependency('granite-9'),
     dependency('gtk4'),
     dependency('libgtop-2.0'),
     dependency('libudev'),

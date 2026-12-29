@@ -65,7 +65,7 @@ public class Power.Widgets.PopoverWidget : Gtk.Box {
         };
 
         var show_percent_switch = new Granite.SwitchModelButton (_("Show Percentage"));
-        show_percent_switch.add_css_class (Granite.STYLE_CLASS_H4_LABEL);
+        show_percent_switch.add_css_class ("title-4");
 
         var show_percent_sep = new Gtk.Separator (Gtk.Orientation.HORIZONTAL) {
             margin_top = 3,
